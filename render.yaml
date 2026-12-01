@@ -9,7 +9,7 @@ services:
     region: singapore
     plan: free
     buildCommand: pip install -r requirements.txt
-    startCommand: python view_candles.py
+    startCommand: python -u view_candles.py  # -u: unbuffered, so the DB-connect log lines appear immediately
     envVars:
       - key: DATABASE_URL
         sync: false

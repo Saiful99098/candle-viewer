@@ -36,7 +36,10 @@ auto-refresh every 10s (incremental: only new candles), live/stale badge,
 gap detector, clean chart (candles only, no indicators), compare mode,
 downloads, live forming candle with a countdown ring, payouts, signal
 generator and a bot status bar. Threaded server + DB reconnect so one
-slow request can never stall the page or Render's health check. JSON
+slow request can never stall the page or Render's health check. The
+server binds PORT before connecting to Postgres (lazy connect with
+retries), so Render's port scan passes even when the DB is slow to
+answer; the API returns 503 until the DB is up. JSON
 API responses are gzipped. bot_status is cached 30s and payouts 60s so
 the page never hammers the DB; heavy best_times/signals run on a second
 DB connection so the live paths stay unblocked.
@@ -320,7 +323,10 @@ def connect_real():
     except ImportError:
         print("ERROR: psycopg2 is not installed. Run: pip install psycopg2-binary")
         sys.exit(2)
-    return psycopg2.connect(url)
+    # connect_timeout: a stuck connect (DB busy with the backfill
+    # worker) must fail fast instead of hanging for minutes — the
+    # lazy store retries it in the background.
+    return psycopg2.connect(url, connect_timeout=10)
 
 
 def connect_demo():
@@ -402,12 +408,18 @@ class Store:
     def _reconnect(self):
         """Drop the dead connection and open a fresh one (real mode
         only — demo mode has an in-memory DB that cannot be rebuilt).
-        Called only from _db_retry, while the store's own lock is held."""
+        Called only from _db_retry, while the store's own lock is held.
+        A failed reconnect raises DBNotReady (connect_real is capped
+        by connect_timeout=10) so the handler can answer 503 and the
+        lazy store can drop back to background reconnect."""
         try:
             self.conn.close()
         except Exception:
             pass
-        self.conn = connect_real()
+        try:
+            self.conn = connect_real()
+        except Exception:
+            raise DBNotReady("database reconnect failed")
 
     @_locked
     @_db_retry
@@ -768,6 +780,93 @@ STORE_HEAVY = None  # heavy path: best_times / signals (own connection,
                     # so a multi-day Python aggregation can never block
                     # the live paths behind one lock). In demo mode both
                     # point at the same in-memory Store (one DB).
+
+class DBNotReady(Exception):
+    """The DB connection is not up (yet) — the handler answers 503
+    instead of hanging, and the client retries."""
+
+
+class LazyStore:
+    """A Store that connects in the background, so the HTTP server can
+    bind PORT and serve *before* Postgres answers (fix, 2026-12-01):
+    the old main() connected to Postgres twice before listening, and
+    with the DB busy under the backfill worker the connects took
+    minutes — Render's port scan timed out and the first click took
+    5-6 min (502). Now the server listens first; a daemon thread
+    connects with retries + backoff, and until it succeeds every DB
+    call raises DBNotReady (503, never a hang). If the connection
+    dies later, the first failed call drops the store and the thread
+    reconnects the same way."""
+    def __init__(self, demo=False):
+        self.demo = demo
+        self._store = None
+        self._thread = None
+        self._thread_lock = threading.Lock()
+        self._start_loop()
+
+    @property
+    def ready(self):
+        return self._store is not None
+
+    def _start_loop(self):
+        with self._thread_lock:
+            if self._thread is not None and self._thread.is_alive():
+                return
+            self._thread = threading.Thread(target=self._connect_loop, daemon=True)
+            self._thread.start()
+
+    def _connect_loop(self):
+        # connect_timeout=10 bounds each attempt; backoff 2s -> 30s.
+        delay = 2
+        while self._store is None:
+            try:
+                conn = connect_demo() if self.demo else connect_real()
+            except SystemExit:
+                # connect_real exits (code 2) on a missing/bad
+                # DATABASE_URL — retrying cannot fix a config error.
+                # Log loudly; the API keeps answering 503 until the
+                # env var is fixed and the service redeploys.
+                print("ERROR: DATABASE_URL is missing or bad — fix the "
+                      "env var in Render and redeploy. API answers 503.")
+                return
+            except Exception as e:
+                print(f"DB connect failed ({e}); retrying in {delay}s …")
+                time.sleep(delay)
+                delay = min(delay * 2, 30)
+                continue
+            self._store = Store(conn, demo=self.demo)
+            print(f"DB connected ({'demo' if self.demo else 'postgres'}).")
+            return
+
+    def _drop_store(self):
+        """Forget a dead store and restart the background reconnect."""
+        with self._thread_lock:
+            old = self._store
+            self._store = None
+        if old is not None:
+            try:
+                old.conn.close()
+            except Exception:
+                pass
+        self._start_loop()
+
+    def __getattr__(self, name):
+        if name.startswith("_"):
+            raise AttributeError(name)
+        store = self._store
+        if store is None:
+            raise DBNotReady("database is still connecting")
+        attr = getattr(store, name)
+        if not callable(attr):
+            return attr
+        @functools.wraps(attr)
+        def _guarded(*a, **kw):
+            try:
+                return attr(*a, **kw)
+            except DBNotReady:
+                self._drop_store()
+                raise
+        return _guarded
 
 # --- tiny TTL cache (bot_status / payouts / ticker) ---
 # bot_status runs SELECT COUNT(*) FROM candles on the whole
@@ -1671,7 +1770,7 @@ async function pollLiveTick(){
 // "behind the closed data", so the forming candle never appeared
 // (the owner, 2026-11-28: "running candle er live movement dekhai e na").
 function utcMinuteToDhaka(minuteStr){
-  const m = (minuteStr || '').match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/);
+  const m = (minuteStr || '').match(/^(\\d{4})-(\\d{2})-(\\d{2}) (\\d{2}):(\\d{2})$/);
   if (!m) return null;
   const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]));
   d.setUTCHours(d.getUTCHours() + 6);  // Dhaka is UTC+6, no DST
@@ -2055,10 +2154,25 @@ try {
     loadAsset(saved, cur.date);
   }
 } catch (e){}
+// DB was still connecting when the server rendered this page (empty
+// init): poll /api/assets until it is up, then reload for a full
+// first paint. The 10s auto-refresh alone cannot help here — with no
+// asset in the init there is nothing to refresh.
+if (init.db_ready === false){
+  $('errLine').textContent = 'Connecting to the database — retrying…';
+  (async function waitForDb(){
+    try {
+      const r = await fetch('/api/assets');
+      const j = await r.json();
+      if (r.ok && j && Array.isArray(j.assets) && j.assets.length){ location.reload(); return; }
+    } catch (e){}
+    setTimeout(waitForDb, 2000);
+  })();
+}
 """
 
 
-def page_html(asset, date_str, assets, rows, error="", tf=15):
+def page_html(asset, date_str, assets, rows, error="", tf=15, db_ready=True):
     # First paint shows the last 50 rows only (the JS keeps the same
     # rule on every refresh); "Show all" reveals the whole day.
     shown = rows[-50:]
@@ -2078,7 +2192,8 @@ def page_html(asset, date_str, assets, rows, error="", tf=15):
     )
     hi = fmt_price(max((r["high"] for r in rows), default=0)) if rows else "—"
     lo = fmt_price(min((r["low"] for r in rows), default=0)) if rows else "—"
-    init = json.dumps({"asset": asset, "date": date_str, "assets": assets, "rows": rows})
+    init = json.dumps({"asset": asset, "date": date_str, "assets": assets, "rows": rows,
+                       "db_ready": bool(db_ready)})
     err = html.escape(error) if error else ""
     return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -2285,6 +2400,29 @@ class Handler(BaseHTTPRequestHandler):
             self._dispatch(parsed, path)
         except (BrokenPipeError, ConnectionResetError):
             pass  # client went away mid-response — nothing to send
+        except DBNotReady:
+            # DB still connecting (or reconnecting) — answer fast,
+            # never hang. The root page still renders (200) with an
+            # empty init + db_ready=false, and its JS polls /api/assets
+            # until the DB is up, then reloads for a full first paint.
+            try:
+                if path.startswith("/api/"):
+                    self._send_json({"ok": False, "error": "db_connecting"}, code=503)
+                elif path == "/":
+                    tf = 15
+                    try:
+                        tf = int((parse_qs(parsed.query).get("tf") or ["15"])[0])
+                        if tf not in (1, 5, 15, 60):
+                            tf = 15
+                    except (TypeError, ValueError):
+                        tf = 15
+                    self._send(page_html("", today_dhaka_str(), [], [],
+                                         "Connecting to the database — please wait, retrying…",
+                                         tf=tf, db_ready=False))
+                else:
+                    self._send("<h2>Database is connecting — retry in a few seconds.</h2>", code=503)
+            except Exception:
+                pass
         except Exception as e:
             # Never answer an API call with HTML: the JS does r.json()
             # and an HTML error page breaks every loader. JSON always.
@@ -2383,11 +2521,16 @@ def main():
         STORE_HEAVY = STORE
         print("Demo mode — fake sample data only, not your real DB.")
     else:
-        STORE = Store(connect_real())
+        # Lazy connect (fix, 2026-12-01): the server must listen on
+        # PORT *before* Postgres answers — connecting first cost
+        # 5-6 min on Render's port scan when the DB was busy. Each
+        # lazy store connects in its own background thread with
+        # retries; the API answers 503 until the DB is up.
+        STORE = LazyStore(demo=False)
         # Real mode: a second connection for the heavy endpoints, so
         # best_times / signals can never block candles / live_tick.
-        STORE_HEAVY = Store(connect_real())
-        print(f"Connected. Assets in DB: {len(STORE.assets())}")
+        STORE_HEAVY = LazyStore(demo=False)
+        print("DB connecting in background — API answers 503 until it is up.")
     if _viewer_password():
         print("Password protection is ON (VIEWER_PASSWORD is set).")
     else:

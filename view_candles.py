@@ -1673,25 +1673,53 @@ async function loadAsset(asset, date, keepView, _retried){
   }
 }
 
-// Incremental refresh: fetch only candles after the last shown time
-// and append them — the 10s auto-refresh no longer re-downloads the
-// whole day. A full load still happens on every asset/date change.
+// One row per HH:MM, always. The merge is keyed by candle time: a
+// fetched row with an existing time REPLACES that row (values refresh —
+// the bot's batch collector can correct a tick-built candle), never
+// appends a second copy. Rows are re-sorted by time, so out-of-order
+// or stale responses are harmless too.
+function mergeCandles(existing, fresh){
+  if (!fresh.length) return existing;
+  const byTime = new Map();
+  existing.forEach(r => byTime.set(r.time, r));
+  fresh.forEach(r => byTime.set(r.time, r));
+  return [...byTime.values()].sort((a, b) => toMin(a.time) - toMin(b.time));
+}
+
+// Incremental refresh: fetch only candles after the last shown time —
+// the 10s auto-refresh no longer re-downloads the whole day. A full
+// load still happens on every asset/date change.
+// Bug fix (the owner, 2026-12-01): staying on the chart duplicated
+// candles — the 10s timer fired while the previous poll was still
+// running (slow DB: 6-18s per request), and both polls appended the
+// same rows via concat(). Two guards now: (1) a poll never starts
+// while one is in flight, (2) the time-keyed merge above makes any
+// re-fetch idempotent, so even a stale/overlapping response can only
+// replace rows, never duplicate them.
+let incInFlight = false;
 async function loadIncremental(){
+  if (incInFlight) return;  // the running poll brings the same rows
   if (!cur.rows.length){
     loadAsset(cur.asset, cur.date, true);
     return;
   }
-  const lastTime = cur.rows[cur.rows.length - 1].time;
+  incInFlight = true;
   try {
+    // `since` is one minute before the last row (the server's filter
+    // is exclusive, time > since): the last row comes back too, so a
+    // batch-corrected tick-built candle refreshes in place instead of
+    // going stale. The merge makes the overlap safe.
+    const lastMin = toMin(cur.rows[cur.rows.length - 1].time);
+    const since = toHHMM(Math.max(0, lastMin - 1));
     const r = await fetch('/api/candles?asset=' + encodeURIComponent(cur.asset) +
-      '&date=' + encodeURIComponent(cur.date) + '&since=' + encodeURIComponent(lastTime));
+      '&date=' + encodeURIComponent(cur.date) + '&since=' + encodeURIComponent(since));
     const j = await r.json();
     if (!r.ok || !j || j.error || !Array.isArray(j.candles)) return;  // next tick retries
     const fresh = j.candles;
     if (fresh.length){
       const oldTotal = aggRows().length;
       const oldView = view;
-      cur.rows = cur.rows.concat(fresh);
+      cur.rows = mergeCandles(cur.rows, fresh);
       view = followView(oldView, oldTotal, aggRows().length);
       renderAll();
     }
@@ -1699,6 +1727,7 @@ async function loadIncremental(){
     countdown = REFRESH_S;
     pollLiveTick();
   } catch (e){ /* next 10s tick retries — the old data stays on screen */ }
+  finally { incInFlight = false; }
 }
 
 function setUpdated(){ $('updatedAt').textContent = 'Updated ' + dhakaNow().time + ' (Dhaka)'; }

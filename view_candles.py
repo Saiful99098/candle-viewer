@@ -855,18 +855,29 @@ body{margin:0;color:var(--text);font-family:system-ui,-apple-system,'Segoe UI',s
 .match .pay.closed{color:var(--muted)}
 .match-count{padding:8px 12px;color:var(--muted);font-size:12px;border-top:1px solid var(--border);
   position:sticky;bottom:0;background:var(--panel2)}
-.controls button,.btn{background:linear-gradient(135deg,var(--violet),var(--cyan));color:#fff;border:0;
-  border-radius:10px;padding:11px 22px;font-size:15px;font-weight:700;cursor:pointer}
-.controls button:hover,.btn:hover{filter:brightness(1.12)}
-.btn.ghost{background:var(--panel2);border:1px solid var(--border);color:var(--text);padding:8px 14px;font-size:13px}
-.btn.ghost:hover{border-color:var(--cyan)}
+/* Premium glass buttons (owner, 2026-12-01): EVERY button is frosted
+   glass — translucent white, blur, thin light border, soft shadow.
+   Hover brightens + emerald border. The active timeframe keeps its
+   solid emerald fill so the selection stays obvious. */
+.controls button,.btn{background:rgba(255,255,255,.07);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
+  border:1px solid rgba(255,255,255,.14);color:var(--text);
+  border-radius:10px;padding:11px 22px;font-size:15px;font-weight:700;cursor:pointer;
+  box-shadow:0 4px 16px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.08),0 0 18px rgba(16,185,129,.10)}
+.controls button:hover,.btn:hover{background:rgba(255,255,255,.12);border-color:rgba(16,185,129,.55);
+  box-shadow:0 4px 18px rgba(0,0,0,.4),0 0 16px rgba(16,185,129,.14),inset 0 1px 0 rgba(255,255,255,.1)}
+.btn.ghost{background:rgba(255,255,255,.07);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
+  border:1px solid rgba(255,255,255,.14);color:var(--text);padding:8px 14px;font-size:13px;
+  box-shadow:0 4px 16px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.08)}
+.btn.ghost:hover{background:rgba(255,255,255,.12);border-color:rgba(16,185,129,.55)}
 .btn.ghost.active{background:linear-gradient(135deg,var(--violet),var(--cyan));border-color:transparent;color:#fff}
 .auto-toggle{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:13px;cursor:pointer;white-space:nowrap}
 .auto-toggle input{accent-color:var(--violet);width:16px;height:16px}
 .chips{display:flex;gap:8px;flex-wrap:wrap;margin:0 2px 12px;align-items:center;color:var(--muted);font-size:13px}
-.chip{background:var(--panel);border:1px solid var(--border);color:var(--text);border-radius:999px;
-  padding:6px 12px;font-size:13px;cursor:pointer;font-family:ui-monospace,Menlo,monospace}
-.chip:hover{border-color:var(--cyan);color:#6ee7b7}
+.chip{background:rgba(255,255,255,.07);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
+  border:1px solid rgba(255,255,255,.14);color:var(--text);border-radius:999px;
+  padding:6px 12px;font-size:13px;cursor:pointer;font-family:ui-monospace,Menlo,monospace;
+  box-shadow:0 4px 16px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.08)}
+.chip:hover{background:rgba(255,255,255,.12);border-color:rgba(16,185,129,.55);color:#6ee7b7}
 .chip .pay{color:#4ade80;font-weight:700}
 .err{color:#fb7185;margin:0 2px 12px;font-size:14px}
 .err:empty{display:none}
@@ -914,9 +925,11 @@ body{margin:0;color:var(--text);font-family:system-ui,-apple-system,'Segoe UI',s
 .chart-card{padding:10px 12px;position:relative;background:#141417;-webkit-backdrop-filter:none;backdrop-filter:none}
 .chart-toolbar{display:flex;gap:8px;align-items:center;margin:2px 4px 10px;flex-wrap:wrap}
 .chart-toolbar .title{font-weight:700;font-size:13px;letter-spacing:1px;color:var(--muted);margin-right:4px}
-.tf-btn{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:999px;
-  padding:5px 13px;font-size:13px;cursor:pointer;font-weight:700}
-.tf-btn:hover{border-color:var(--cyan)}
+.tf-btn{background:rgba(255,255,255,.07);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
+  border:1px solid rgba(255,255,255,.14);color:var(--text);border-radius:999px;
+  padding:5px 13px;font-size:13px;cursor:pointer;font-weight:700;
+  box-shadow:0 4px 16px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.08)}
+.tf-btn:hover{background:rgba(255,255,255,.12);border-color:rgba(16,185,129,.55)}
 .tf-btn.active{background:linear-gradient(135deg,var(--violet),var(--cyan));border-color:transparent;color:#fff}
 .live-countdown{margin-left:auto;font-family:ui-monospace,Menlo,monospace;font-size:13px;font-weight:700;color:#67e8f9;white-space:nowrap}
 .live-countdown.stale{color:#fb7185}
@@ -951,7 +964,10 @@ tr.gap-row td{background:rgba(244,63,94,.16);color:#fb7185;text-align:center !im
 .cmp-picker{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
 .cmp-picker select{background:#17171b;border:1px solid var(--border);color:var(--text);border-radius:10px;padding:9px 10px;font-size:14px;outline:none}
 .cmp-tag{background:var(--panel2);border:1px solid var(--border);border-radius:999px;padding:5px 6px 5px 12px;font-size:13px;font-family:ui-monospace,Menlo,monospace}
-.cmp-tag button{background:none;border:0;color:#fb7185;cursor:pointer;font-size:14px;padding:0 4px}
+.cmp-tag button{background:rgba(255,255,255,.07);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
+  border:1px solid rgba(255,255,255,.14);color:#fb7185;cursor:pointer;font-size:13px;padding:1px 7px;border-radius:999px;
+  box-shadow:0 2px 8px rgba(0,0,0,.35)}
+.cmp-tag button:hover{background:rgba(255,255,255,.12);border-color:rgba(16,185,129,.55)}
 #cmp{height:220px;cursor:default}
 footer{color:var(--muted);font-size:12px;text-align:center;margin-top:18px;line-height:1.7}
 @media (max-width:640px){
@@ -972,10 +988,14 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:18px;line-
 .tick-item .pr{color:var(--muted)}
 .fav-row{display:flex;gap:8px;flex-wrap:wrap;margin:0 2px 12px;align-items:center;color:var(--muted);font-size:13px}
 .fav-row:empty{display:none}
-.fav-chip{background:rgba(16,185,129,.12);border:1px solid rgba(16,185,129,.4);color:#a7f3d0;border-radius:999px;padding:6px 12px;font-size:13px;cursor:pointer;font-family:ui-monospace,Menlo,monospace}
-.fav-chip:hover{background:rgba(16,185,129,.22)}
-.day-btn{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:10px;padding:11px 13px;font-size:16px;font-weight:700;cursor:pointer;line-height:1}
-.day-btn:hover{border-color:var(--cyan)}
+.fav-chip{background:rgba(16,185,129,.12);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
+  border:1px solid rgba(16,185,129,.4);color:#a7f3d0;border-radius:999px;padding:6px 12px;font-size:13px;cursor:pointer;
+  font-family:ui-monospace,Menlo,monospace;box-shadow:0 4px 16px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.08)}
+.fav-chip:hover{background:rgba(16,185,129,.22);border-color:rgba(16,185,129,.7)}
+.day-btn{background:rgba(255,255,255,.07);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
+  border:1px solid rgba(255,255,255,.14);color:var(--text);border-radius:10px;padding:11px 13px;font-size:16px;font-weight:700;
+  cursor:pointer;line-height:1;box-shadow:0 4px 16px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.08)}
+.day-btn:hover{background:rgba(255,255,255,.12);border-color:rgba(16,185,129,.55)}
 .day-progress{height:6px;border-radius:99px;background:#26262c;overflow:hidden;margin-top:8px}
 .day-progress span{display:block;height:100%;width:0;background:linear-gradient(90deg,#10b981,#34d399)}
 .day-progress-label{color:var(--muted);font-size:11px;margin-top:4px}
@@ -1246,8 +1266,42 @@ function drawChart(){
   ctx.fillStyle = '#9a9ca8'; ctx.font = '12px system-ui';
   ctx.fillText(candles[0].time, 10, H - 6);
   ctx.fillText(last.time, W - padR - 36, H - 6);
-  ctx.fillStyle = lastCol; ctx.font = 'bold 13px system-ui';
-  ctx.fillText(fmtPrice(last.close), Math.max(10, X(candles.length - 1) - 70), Math.max(16, Y(last.close) - 10));
+  // Last-price axis tag (owner, 2026-12-01): the old floating price text
+  // sat on top of the last/live candle and duplicated the y-axis grid
+  // label at the same height. Now ONE tag lives in the right axis area
+  // only — a small filled pill at Y(last.close), drawn last so it covers
+  // a colliding grid label instead of duplicating it. It never overlaps
+  // any candle or the LIVE label.
+  (function(){
+    const tag = fmtPrice(last.close);
+    let fs = 11, tw = 0;
+    for (const s of [11, 10, 9]){
+      ctx.font = 'bold ' + s + 'px ui-monospace,Menlo,monospace';
+      tw = ctx.measureText(tag).width + 10;
+      fs = s;
+      if (tw <= padR - 4) break;
+    }
+    const th = 18;
+    const tx = W - 2 - tw;
+    let ty = Y(last.close) - th / 2;
+    ty = Math.max(padT, Math.min(H - padB - th, ty));
+    const r = th / 2;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(tx + r, ty);
+    ctx.arcTo(tx + tw, ty, tx + tw, ty + th, r);
+    ctx.arcTo(tx + tw, ty + th, tx, ty + th, r);
+    ctx.arcTo(tx, ty + th, tx, ty, r);
+    ctx.arcTo(tx, ty, tx + tw, ty, r);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(20,20,23,.95)';
+    ctx.fill();
+    ctx.strokeStyle = lastCol; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = lastCol;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(tag, tx + tw / 2, ty + th / 2 + 0.5);
+    ctx.restore();
+  })();
 }
 
 function syncTfButtons(){

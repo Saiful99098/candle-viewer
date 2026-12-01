@@ -31,18 +31,22 @@ code or in GitHub). When it is set, every page and API request asks
 for HTTP Basic Auth (any username, that password). When it is unset,
 the viewer stays open exactly as before.
 
-UI: dark-ash premium theme, asset search, auto-refresh every 30s
-for today, live/stale badge, gap detector, clean chart (candles only,
-no indicators), compare mode, downloads, live forming candle with a
-countdown in the chart header, payouts, signal generator and a bot
-status bar. Threaded server + DB reconnect so one slow request can
-never stall the page or Render's health check.
+UI: deep-black glass theme (emerald accent), asset search + favorites,
+auto-refresh every 10s (incremental: only new candles), live/stale badge,
+gap detector, clean chart (candles only, no indicators), compare mode,
+downloads, live forming candle with a countdown ring, payouts, signal
+generator and a bot status bar. Threaded server + DB reconnect so one
+slow request can never stall the page or Render's health check. JSON
+API responses are gzipped. bot_status is cached 30s and payouts 60s so
+the page never hammers the DB; heavy best_times/signals run on a second
+DB connection so the live paths stay unblocked.
 """
 from __future__ import annotations
 
 import argparse
 import base64
 import functools
+import gzip
 import hmac
 import html
 import json
@@ -66,23 +70,23 @@ UTC = timezone.utc
 DEFAULT_PORT = 8001
 LIVE_STALE_SECONDS = 10  # no tick for this long = STALE (same as the bot's live badge rule)
 
-# --- concurrency + DB health (fix, 2026-11-28): the viewer used to run
-# on a single-threaded HTTPServer, so one slow request (best_times /
-# signals) blocked every other request — including Render's health
-# check, which then marked the service failed and the in-flight
-# requests got 502s. Now it threads, and all Store DB access is
-# serialized through one re-entrant lock (psycopg2 connections are
-# not safe for concurrent use). A dead connection is re-established
-# once and the query retried, instead of failing.
+# --- concurrency + DB health (fix, 2026-11-28; pool, 2026-12-01): the
+# viewer used to run on a single-threaded HTTPServer, so one slow
+# request (best_times / signals) blocked every other request —
+# including Render's health check, which then marked the service
+# failed and the in-flight requests got 502s. Now it threads, and
+# each Store instance has its own connection + re-entrant lock
+# (psycopg2 connections are not safe for concurrent use). The fast
+# store serves candles / live_tick / assets / ticker, the heavy store
+# serves best_times / signals, so a multi-day aggregation can never
+# block the live paths. A dead connection is re-established once and
+# the query retried, instead of failing.
 try:
     import psycopg2 as _psycopg2
     _CONN_ERRORS = (_psycopg2.InterfaceError, _psycopg2.OperationalError)
 except Exception:  # pragma: no cover - demo without psycopg2
     _psycopg2 = None
     _CONN_ERRORS = ()
-
-STORE_LOCK = threading.RLock()
-
 
 def _is_conn_error(exc):
     """True for a dead/broken DB connection (InterfaceError /
@@ -108,12 +112,15 @@ def _db_retry(fn):
 
 
 def _locked(fn):
-    """Serialize Store DB access through one re-entrant lock (RLock:
-    best_times/signals call self.candles internally, so the same
-    thread must be able to re-enter)."""
+    """Serialize one Store's DB access through its own re-entrant lock
+    (RLock: best_times/signals call self.candles internally, so the
+    same thread must be able to re-enter). Each Store instance has its
+    own connection + lock (see the pool below), so a heavy best_times /
+    signals computation on the heavy connection can never block the
+    live paths (candles / live_tick) on the fast connection."""
     @functools.wraps(fn)
     def wrapper(self, *a, **kw):
-        with STORE_LOCK:
+        with self._lock:
             return fn(self, *a, **kw)
     return wrapper
 
@@ -384,6 +391,7 @@ class Store:
         self.conn = conn
         self.demo = demo
         self.ph = "?" if demo else "%s"
+        self._lock = threading.RLock()
 
     def _rollback(self):
         try:
@@ -394,7 +402,7 @@ class Store:
     def _reconnect(self):
         """Drop the dead connection and open a fresh one (real mode
         only — demo mode has an in-memory DB that cannot be rebuilt).
-        Called only from _db_retry, while STORE_LOCK is held."""
+        Called only from _db_retry, while the store's own lock is held."""
         try:
             self.conn.close()
         except Exception:
@@ -410,16 +418,32 @@ class Store:
 
     @_locked
     @_db_retry
-    def candles(self, asset, date_str):
+    def candles(self, asset, date_str, since=None):
+        """One asset's 1-min candles for a Dhaka date. `since` (HH:MM)
+        is the incremental-refresh form: only rows strictly after that
+        time are returned, so the 10s auto-refresh downloads a couple
+        of rows instead of the whole 1440-candle day. An invalid or
+        missing `since` means the full day (the safe default)."""
         asset = normalize_asset(asset)
         start, end = dhaka_date_range_utc(date_str)
         fmt = "%Y-%m-%d %H:%M:%S"
+        params = [asset, start.strftime(fmt), end.strftime(fmt)]
+        extra = ""
+        if since:
+            try:
+                hh, mm = since.split(":")
+                since_dt = start + timedelta(minutes=int(hh) * 60 + int(mm))
+                if start < since_dt < end:
+                    extra = f" AND ts > {self.ph}"
+                    params.append(since_dt.strftime(fmt))
+            except (ValueError, AttributeError):
+                pass  # bad `since` -> full day, never an error
         cur = self.conn.cursor()
         cur.execute(
             "SELECT ts, open, high, low, close FROM candles "
-            f"WHERE asset = {self.ph} AND ts >= {self.ph} AND ts < {self.ph} "
+            f"WHERE asset = {self.ph} AND ts >= {self.ph} AND ts < {self.ph}{extra} "
             "ORDER BY ts",
-            (asset, start.strftime(fmt), end.strftime(fmt)),
+            tuple(params),
         )
         rows = []
         for ts, o, h, l, c in cur.fetchall():
@@ -490,6 +514,32 @@ class Store:
             rows.sort(key=lambda r: (-(r["payout"] if r["payout"] is not None else -1),
                                      r["asset"]))
             return rows
+        except Exception as e:
+            if _is_conn_error(e):
+                self._rollback()
+                raise
+            self._rollback()
+            return []
+
+    @_locked
+    @_db_retry
+    def ticker(self, limit=8):
+        """Top `limit` open assets for the ticker tape: payout % + last
+        close, in ONE query (a lateral last-close lookup per payout
+        row — never one query per asset). [] when the payouts table is
+        missing/empty. Cached 30s by the handler."""
+        try:
+            cur = self.conn.cursor()
+            cur.execute(
+                "SELECT p.asset, p.payout_1m, "
+                "(SELECT c.close FROM candles c WHERE c.asset = p.asset "
+                "ORDER BY c.ts DESC LIMIT 1) "
+                "FROM payouts p WHERE p.is_open "
+                f"ORDER BY p.payout_1m DESC NULLS LAST LIMIT {int(limit)}")
+            return [{"asset": a,
+                     "payout": float(p) if p is not None else None,
+                     "price": float(c) if c is not None else None}
+                    for a, p, c in cur.fetchall()]
         except Exception as e:
             if _is_conn_error(e):
                 self._rollback()
@@ -713,7 +763,31 @@ class Store:
                 "count": len(sigs), "signals": sigs}
 
 
-STORE = None  # set in main()
+STORE = None       # fast path: candles / live_tick / assets / ticker
+STORE_HEAVY = None  # heavy path: best_times / signals (own connection,
+                    # so a multi-day Python aggregation can never block
+                    # the live paths behind one lock). In demo mode both
+                    # point at the same in-memory Store (one DB).
+
+# --- tiny TTL cache (bot_status / payouts / ticker) ---
+# bot_status runs SELECT COUNT(*) FROM candles on the whole
+# multi-million-row table — it must not run on every poll.
+_CACHE = {}
+_CACHE_LOCK = threading.Lock()
+
+
+def _cached(key, ttl, fn):
+    """Return the cached value for `key` when it is younger than `ttl`
+    seconds, else call fn(), cache the result and return it."""
+    now = time.time()
+    with _CACHE_LOCK:
+        hit = _CACHE.get(key)
+        if hit and now - hit[0] < ttl:
+            return hit[1]
+    val = fn()
+    with _CACHE_LOCK:
+        _CACHE[key] = (time.time(), val)
+    return val
 
 
 # -------------------------------------------------------------- HTML ----
@@ -736,19 +810,25 @@ def dir_pill(r):
 
 CSS = """
 :root{
-  --bg:#141417; --panel:#1f1f24; --panel2:#2a2a31; --border:#383842;
+  --bg:#0a0a0c; --panel:#141417; --panel2:#1d1d22; --border:rgba(255,255,255,.09);
   --text:#edeef2; --muted:#9a9ca8;
-  --violet:#8b5cf6; --cyan:#06b6d4; --green:#22c55e; --red:#f43f5e; --amber:#f59e0b;
+  --violet:#10b981; --cyan:#34d399; --emerald:#10b981; --green:#22c55e; --red:#f43f5e; --amber:#f59e0b;
 }
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,'Segoe UI',sans-serif}
-.topbar{height:4px;background:linear-gradient(90deg,var(--violet),var(--cyan),var(--green))}
+body{margin:0;color:var(--text);font-family:system-ui,-apple-system,'Segoe UI',sans-serif;
+  background:
+    radial-gradient(900px 320px at 50% -80px, rgba(16,185,129,.16), transparent 70%),
+    var(--bg);
+  background-attachment:fixed}
+.topbar{height:4px;background:linear-gradient(90deg,transparent,#10b981,#34d399,transparent)}
 .wrap{max-width:1000px;margin:0 auto;padding:16px 14px 40px}
-.card{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:14px 16px;margin-bottom:12px}
+.card{background:rgba(255,255,255,.045);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+  border:1px solid var(--border);border-radius:16px;padding:14px 16px;margin-bottom:12px;
+  box-shadow:0 8px 32px rgba(0,0,0,.45)}
 .hero{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;
-  border:1px solid transparent;
-  background:linear-gradient(var(--panel),var(--panel)) padding-box,
-    linear-gradient(135deg,var(--violet),var(--cyan),var(--green)) border-box}
+  border:1px solid rgba(16,185,129,.35);
+  background:linear-gradient(rgba(255,255,255,.06),rgba(255,255,255,.02));
+  box-shadow:0 8px 32px rgba(0,0,0,.45),0 0 40px rgba(16,185,129,.08)}
 .brand{display:flex;align-items:center;gap:12px}
 .logo{width:46px;height:46px;border-radius:12px;display:flex;align-items:center;justify-content:center;
   font-weight:800;font-size:17px;color:#fff;background:linear-gradient(135deg,var(--violet),var(--cyan))}
@@ -769,7 +849,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-appl
   background:var(--panel2);border:1px solid var(--border);border-radius:10px;overflow:hidden;
   max-height:320px;overflow-y:auto;box-shadow:0 12px 30px rgba(0,0,0,.5)}
 .match{padding:10px 12px;cursor:pointer;font-family:ui-monospace,Menlo,monospace;font-size:14px}
-.match:hover{background:rgba(139,92,246,.18)}
+.match:hover{background:rgba(16,185,129,.18)}
 .match.empty{color:var(--muted);cursor:default}
 .match .pay{float:right;color:#4ade80;font-weight:700}
 .match .pay.closed{color:var(--muted)}
@@ -786,11 +866,12 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-appl
 .chips{display:flex;gap:8px;flex-wrap:wrap;margin:0 2px 12px;align-items:center;color:var(--muted);font-size:13px}
 .chip{background:var(--panel);border:1px solid var(--border);color:var(--text);border-radius:999px;
   padding:6px 12px;font-size:13px;cursor:pointer;font-family:ui-monospace,Menlo,monospace}
-.chip:hover{border-color:var(--cyan);color:#67e8f9}
+.chip:hover{border-color:var(--cyan);color:#6ee7b7}
 .chip .pay{color:#4ade80;font-weight:700}
 .err{color:#fb7185;margin:0 2px 12px;font-size:14px}
 .err:empty{display:none}
-.asset-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.asset-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;
+  position:sticky;top:8px;z-index:30}
 .asset-name{font-size:30px;font-weight:800;font-family:ui-monospace,Menlo,monospace;letter-spacing:.5px;line-height:1.1}
 .asset-date{color:var(--muted);font-size:13px;margin-top:4px}
 .payout-line{color:#4ade80;font-size:13px;font-weight:700;margin-top:4px;font-family:ui-monospace,Menlo,monospace}
@@ -798,7 +879,13 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-appl
 .asset-head-right{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
 .head-price{text-align:right}
 .head-label{color:var(--muted);font-size:10px;letter-spacing:2px}
-.last-price{font-family:ui-monospace,Menlo,monospace;font-size:30px;font-weight:800;line-height:1.15;font-variant-numeric:tabular-nums}
+.last-price{font-family:ui-monospace,Menlo,monospace;font-size:40px;font-weight:800;line-height:1.15;font-variant-numeric:tabular-nums}
+.last-price.flash-up{animation:flashUp .7s ease}
+.last-price.flash-down{animation:flashDown .7s ease}
+@keyframes flashUp{0%{color:#4ade80;text-shadow:0 0 18px rgba(74,222,128,.8)}100%{}}
+@keyframes flashDown{0%{color:#fb7185;text-shadow:0 0 18px rgba(251,113,133,.8)}100%{}}
+.tick-age{color:var(--muted);font-size:12px;font-family:ui-monospace,Menlo,monospace;margin-top:2px}
+.tick-age:empty{display:none}
 .last-price.up{color:#4ade80}
 .last-price.down{color:#fb7185}
 .chg-line{font-family:ui-monospace,Menlo,monospace;font-size:16px;font-weight:700}
@@ -824,7 +911,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-appl
 .bot-status .ok{color:#4ade80}
 .bot-status .warn{color:#fbbf24}
 .bot-status .bad{color:#fb7185}
-.chart-card{padding:10px 12px}
+.chart-card{padding:10px 12px;position:relative;background:#141417;-webkit-backdrop-filter:none;backdrop-filter:none}
 .chart-toolbar{display:flex;gap:8px;align-items:center;margin:2px 4px 10px;flex-wrap:wrap}
 .chart-toolbar .title{font-weight:700;font-size:13px;letter-spacing:1px;color:var(--muted);margin-right:4px}
 .tf-btn{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:999px;
@@ -840,13 +927,13 @@ canvas{width:100%;height:240px;display:block;cursor:grab;touch-action:none}
 .legend{display:flex;gap:16px;flex-wrap:wrap;color:var(--muted);font-size:12px;margin:8px 4px 0}
 .legend span b{font-family:ui-monospace,Menlo,monospace}
 .sw{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:middle}
-.table-card{padding:6px 0 10px;overflow-x:auto}
+.table-card{padding:6px 0 10px;overflow-x:auto;background:#141417;-webkit-backdrop-filter:none;backdrop-filter:none}
 table{border-collapse:collapse;width:100%;min-width:560px}
 td,th{padding:7px 12px;text-align:right;font-family:ui-monospace,Menlo,monospace;font-size:13px;border-bottom:1px solid #2e2e36;font-variant-numeric:tabular-nums}
 td:first-child,th:first-child{text-align:left}
 thead th{position:sticky;top:0;background:var(--panel2);color:var(--muted);font-size:11px;letter-spacing:1px;text-transform:uppercase}
 tbody tr:nth-child(even){background:rgba(255,255,255,.02)}
-tbody tr:hover{background:rgba(139,92,246,.08)}
+tbody tr:hover{background:rgba(16,185,129,.08)}
 tr.gap-row td{background:rgba(244,63,94,.16);color:#fb7185;text-align:center !important;font-size:12px;font-weight:700;letter-spacing:.5px}
 .pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700}
 .pill.call{background:rgba(34,197,94,.15);color:#4ade80}
@@ -870,9 +957,40 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:18px;line-
 @media (max-width:640px){
   .brand h1{font-size:17px}
   .asset-name{font-size:22px}
-  .last-price{font-size:22px}
+  .last-price{font-size:28px}
   .controls button{width:100%}
+  .heatmap{grid-template-columns:repeat(12,1fr)}
 }
+/* --- glass-theme extras (2026-12-01) --- */
+.ticker-wrap{overflow:hidden;padding:9px 0;margin-bottom:12px}
+.ticker-track{display:flex;width:max-content;white-space:nowrap;animation:tickScroll 45s linear infinite}
+.ticker-track:hover{animation-play-state:paused}
+@keyframes tickScroll{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+.tick-item{display:inline-flex;gap:8px;align-items:center;padding:2px 18px;font-family:ui-monospace,Menlo,monospace;font-size:13px;color:var(--text)}
+.tick-item b{color:#fff}
+.tick-item .pay{color:#4ade80;font-weight:700}
+.tick-item .pr{color:var(--muted)}
+.fav-row{display:flex;gap:8px;flex-wrap:wrap;margin:0 2px 12px;align-items:center;color:var(--muted);font-size:13px}
+.fav-row:empty{display:none}
+.fav-chip{background:rgba(16,185,129,.12);border:1px solid rgba(16,185,129,.4);color:#a7f3d0;border-radius:999px;padding:6px 12px;font-size:13px;cursor:pointer;font-family:ui-monospace,Menlo,monospace}
+.fav-chip:hover{background:rgba(16,185,129,.22)}
+.day-btn{background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:10px;padding:11px 13px;font-size:16px;font-weight:700;cursor:pointer;line-height:1}
+.day-btn:hover{border-color:var(--cyan)}
+.day-progress{height:6px;border-radius:99px;background:#26262c;overflow:hidden;margin-top:8px}
+.day-progress span{display:block;height:100%;width:0;background:linear-gradient(90deg,#10b981,#34d399)}
+.day-progress-label{color:var(--muted);font-size:11px;margin-top:4px}
+.heatmap{display:grid;grid-template-columns:repeat(24,1fr);gap:3px;margin:10px 4px 2px}
+.heatmap .cell{height:18px;border-radius:5px;background:#232329;cursor:default}
+.heatmap .cell.h85{background:rgba(16,185,129,.9)}
+.heatmap .cell.h75{background:rgba(16,185,129,.5)}
+.heatmap .cell.h70{background:rgba(245,158,11,.55)}
+.heatmap .cell.h60{background:rgba(255,255,255,.10)}
+.heatmap-note{color:var(--muted);font-size:12px;margin:6px 4px 0}
+#hoverInfo{font-family:ui-monospace,Menlo,monospace;font-size:12px;color:#a7f3d0;min-height:16px;margin:6px 4px 0}
+#hoverInfo:empty{display:none}
+.cd-ring{vertical-align:middle;margin-left:6px}
+.cd-ring .ring-bg{stroke:rgba(255,255,255,.12)}
+.cd-ring .ring-fg{stroke:#34d399;stroke-linecap:round;transform:rotate(-90deg);transform-origin:center}
 """
 
 JS = """
@@ -880,7 +998,13 @@ const init = JSON.parse(document.getElementById('init').textContent);
 const ASSETS = init.assets || [];
 let cur = {asset: init.asset, date: init.date, rows: init.rows || []};
 let autoOn = true;
-let countdown = 30;
+const REFRESH_S = 10;  // auto-refresh every 10s (was 30s)
+let countdown = REFRESH_S;
+let showAllRows = false;   // table shows the last 50 rows by default
+let bestSlots = [];        // best-time slots {hhmm, win_pct} for chart markers
+let hoverIdx = null;       // hovered candle index (crosshair), null = none
+let lastShownPrice = null;
+let flashTimer = null;
 const $ = id => document.getElementById(id);
 
 function fmtPrice(v){
@@ -1004,6 +1128,13 @@ function drawChart(){
   const cv = $('ch'), ctx = cv.getContext('2d');
   const W = cv.width, H = cv.height;
   ctx.clearRect(0, 0, W, H);
+  // LITTLE MATRIX watermark — faint, straight, centred (bot Fix 49 style).
+  ctx.save();
+  ctx.font = '800 30px system-ui, sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = 'rgba(255,255,255,0.10)';
+  ctx.fillText('LITTLE MATRIX', W / 2, H / 2);
+  ctx.restore();
   const all = aggRows();
   const total = all.length;
   let a = 0, b = total;
@@ -1085,6 +1216,31 @@ function drawChart(){
       ctx.fillText('LIVE', Math.max(4, x - 12), Math.max(12, Y(c.high) - 6));
     }
   });
+  // Best-time markers: small emerald dots at the top for slots >= 85%.
+  if (bestSlots.length){
+    const byBucket = new Map();
+    all.forEach((c, i) => { if (!byBucket.has(c.bucket)) byBucket.set(c.bucket, i); });
+    ctx.save();
+    ctx.fillStyle = '#10b981';
+    ctx.shadowColor = 'rgba(16,185,129,.9)'; ctx.shadowBlur = 6;
+    bestSlots.forEach(s => {
+      const idx = byBucket.get(Math.floor(toMin(s.hhmm) / tf));
+      if (idx === undefined || idx < a || idx >= b) return;
+      ctx.beginPath();
+      ctx.arc(X(idx - a), padT + 5, 3, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.restore();
+  }
+  // Hover crosshair (TradingView-style) — vertical + horizontal lines.
+  if (hoverIdx !== null && hoverIdx >= a && hoverIdx < b){
+    const hx = X(hoverIdx - a), hy = Y(candles[hoverIdx - a].close);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,255,255,.45)'; ctx.setLineDash([4, 4]); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(hx, padT); ctx.lineTo(hx, H - padB); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(padL, hy); ctx.lineTo(W - padR + 6, hy); ctx.stroke();
+    ctx.restore();
+  }
   const last = candles[candles.length - 1];
   const lastCol = last.close > last.open ? '#22c55e' : (last.close < last.open ? '#f43f5e' : '#f59e0b');
   ctx.fillStyle = '#9a9ca8'; ctx.font = '12px system-ui';
@@ -1200,6 +1356,28 @@ cvEl.addEventListener('touchstart', e => { if (e.touches.length === 1) dragStart
 cvEl.addEventListener('touchmove', e => { if (e.touches.length === 1){ e.preventDefault(); dragMove(e.touches[0].clientX); } }, {passive: false});
 cvEl.addEventListener('touchend', dragEnd);
 
+// Hover crosshair: moving the mouse over the chart shows the candle's
+// OHLC below the chart and crosshair lines on the canvas.
+function showHoverInfo(idx){
+  const all = aggRows();
+  const c = all[idx];
+  if (!c){ $('hoverInfo').textContent = ''; return; }
+  $('hoverInfo').textContent = c.time + '  O ' + fmtPrice(c.open) + '  H ' + fmtPrice(c.high) +
+    '  L ' + fmtPrice(c.low) + '  C ' + fmtPrice(c.close) + '  ' + dirOf(c);
+}
+cvEl.addEventListener('mousemove', e => {
+  if (drag) return;  // dragging pans — no hover while panning
+  const total = aggRows().length;
+  if (total < 2){ hoverIdx = null; return; }
+  let a = 0, b = total;
+  if (view){ a = view[0]; b = view[1]; }
+  const slotW = (cvEl.width - 70) / (b - a);
+  let idx = a + Math.floor((canvasX(e.clientX) - 8) / slotW);
+  idx = Math.max(a, Math.min(b - 1, idx));
+  if (idx !== hoverIdx){ hoverIdx = idx; showHoverInfo(idx); drawChart(); }
+});
+cvEl.addEventListener('mouseleave', () => { hoverIdx = null; $('hoverInfo').textContent = ''; drawChart(); });
+
 function updateBadge(){
   const b = $('liveBadge');
   if (liveTick && liveTick.price != null){
@@ -1216,15 +1394,27 @@ function updateHeaderPrice(){
   const price = headerPrice();
   const firstO = rows.length ? rows[0].open : null;
   if (price !== null && price !== undefined){
+    // Flash green/red briefly when the tick price moves.
+    let flash = '';
+    if (lastShownPrice !== null && price !== lastShownPrice){
+      flash = price > lastShownPrice ? ' flash-up' : ' flash-down';
+    }
+    lastShownPrice = price;
     lp.textContent = fmtPrice(price);
     if (firstO !== null && firstO !== 0){
       const pct = (price - firstO) / firstO * 100;
       const up = pct >= 0;
-      lp.className = 'last-price ' + (up ? 'up' : 'down');
+      lp.className = 'last-price ' + (up ? 'up' : 'down') + flash;
       chg.textContent = (up ? '▲ +' : '▼ ') + pct.toFixed(2) + '% vs day open';
       chg.className = 'chg-line ' + (up ? 'up' : 'down');
-    } else { lp.className = 'last-price'; chg.textContent = ''; }
-  } else { lp.textContent = '—'; lp.className = 'last-price'; chg.textContent = ''; }
+    } else { lp.className = 'last-price' + flash; chg.textContent = ''; }
+    if (flash){
+      clearTimeout(flashTimer);
+      flashTimer = setTimeout(() => {
+        lp.className = lp.className.replace(' flash-up', '').replace(' flash-down', '');
+      }, 700);
+    }
+  } else { lp.textContent = '—'; lp.className = 'last-price'; chg.textContent = ''; lastShownPrice = null; }
 }
 
 function renderAll(){
@@ -1247,9 +1437,13 @@ function renderAll(){
   $('payoutLine').textContent = (p && p.payout != null)
     ? ('Payout ' + p.payout + '%' + (p.open === false ? ' (closed)' : '')) : '';
   updateHeaderPrice();
+  // Table: last 50 rows by default — rebuilding all 1440 rows every
+  // refresh is what made the page feel slow. Gap rows inside the
+  // shown window still appear (the loop inserts them on gaps).
+  const tableRows = showAllRows ? rows : rows.slice(-50);
   let h = '';
   let prevMin = null;
-  rows.forEach(r => {
+  tableRows.forEach(r => {
     const m = toMin(r.time);
     if (prevMin !== null && m - prevMin > 1){
       const n = m - prevMin - 1;
@@ -1261,7 +1455,14 @@ function renderAll(){
       '</td><td>' + fmtPrice(r.low) + '</td><td>' + fmtPrice(r.close) + '</td><td>' + pillOf(r) + '</td></tr>';
   });
   $('tbody').innerHTML = h || '<tr><td colspan="6" class="empty">No candles for this asset on this date.</td></tr>';
-  $('rowCount').textContent = rows.length + ' candles';
+  const showBtn = $('showAllBtn');
+  if (showBtn){
+    showBtn.style.display = rows.length > 50 ? '' : 'none';
+    showBtn.textContent = showAllRows ? 'Show last 50' : 'Show all (' + rows.length + ')';
+  }
+  $('rowCount').textContent = (showAllRows || rows.length <= 50)
+    ? rows.length + ' candles'
+    : 'Showing last ' + tableRows.length + ' of ' + rows.length + ' candles';
   drawChart();
 }
 
@@ -1290,7 +1491,7 @@ async function loadAsset(asset, date, keepView, _retried){
     return;
   }
   {
-    // Bug fix (the owner, 2026-11-27): the 30s auto-refresh calls
+    // Bug fix (the owner, 2026-11-27): the 10s auto-refresh calls
     // loadAsset for the SAME asset/date — it used to reset view to
     // null every time, so the chart zoomed out whenever a new candle
     // arrived. Now a refresh (keepView) keeps the zoom; only a real
@@ -1302,7 +1503,11 @@ async function loadAsset(asset, date, keepView, _retried){
       view = followView(oldView, oldTotal, aggRows().length);
     } else {
       view = null; liveCandle = null; liveTick = null;
+      showAllRows = false; bestSlots = [];
+      setTimeout(loadHeatmap, 300);  // after the first paint, never blocking
     }
+    try { localStorage.setItem('viewer_last_asset', j.asset); } catch (e){}
+    renderFavs();
     document.title = 'Candles — ' + cur.asset + ' ' + cur.date;
     history.replaceState(null, '', '/?asset=' + encodeURIComponent(cur.asset) + '&date=' + encodeURIComponent(cur.date) + '&tf=' + tf);
     $('dateInput').value = cur.date;
@@ -1310,16 +1515,44 @@ async function loadAsset(asset, date, keepView, _retried){
     $('errLine').textContent = cur.rows.length ? '' : 'No candles for this asset on this date — try another date.';
     renderAll();
     setUpdated();
-    countdown = 30;
+    countdown = REFRESH_S;
     pollLiveTick();
   }
+}
+
+// Incremental refresh: fetch only candles after the last shown time
+// and append them — the 10s auto-refresh no longer re-downloads the
+// whole day. A full load still happens on every asset/date change.
+async function loadIncremental(){
+  if (!cur.rows.length){
+    loadAsset(cur.asset, cur.date, true);
+    return;
+  }
+  const lastTime = cur.rows[cur.rows.length - 1].time;
+  try {
+    const r = await fetch('/api/candles?asset=' + encodeURIComponent(cur.asset) +
+      '&date=' + encodeURIComponent(cur.date) + '&since=' + encodeURIComponent(lastTime));
+    const j = await r.json();
+    if (!r.ok || !j || j.error || !Array.isArray(j.candles)) return;  // next tick retries
+    const fresh = j.candles;
+    if (fresh.length){
+      const oldTotal = aggRows().length;
+      const oldView = view;
+      cur.rows = cur.rows.concat(fresh);
+      view = followView(oldView, oldTotal, aggRows().length);
+      renderAll();
+    }
+    setUpdated();
+    countdown = REFRESH_S;
+    pollLiveTick();
+  } catch (e){ /* next 10s tick retries — the old data stays on screen */ }
 }
 
 function setUpdated(){ $('updatedAt').textContent = 'Updated ' + dhakaNow().time + ' (Dhaka)'; }
 function refreshIfToday(){
   if (!autoOn) return;
   if (cur.date !== dhakaNow().date) return;
-  loadAsset(cur.asset, cur.date, true);  // refresh keeps the zoom
+  loadIncremental();  // incremental refresh keeps the zoom
 }
 
 // --- payouts: shown in search dropdown, quick chips and the header ---
@@ -1334,6 +1567,7 @@ async function loadPayouts(){
         c.innerHTML = esc(c.dataset.a) + ' <span class="pay">' + p.payout + '%</span>';
       }
     });
+    if (list.style.display === 'block') showMatches(search.value);  // 90%+ filter needs payouts
     renderAll();
   } catch (e){ /* payouts are a bonus — the viewer works without them */ }
 }
@@ -1425,7 +1659,7 @@ function handleTick(j){
 }
 
 // --- compare 2–3 assets (normalized % change, indexed to 100) ---
-const CMP_COLORS = ['#22c55e', '#06b6d4', '#a78bfa'];
+const CMP_COLORS = ['#10b981', '#34d399', '#f59e0b'];
 let compareAssets = [];
 let compareRows = {};
 function renderCmpTags(){
@@ -1552,10 +1786,14 @@ $('sigForm').addEventListener('submit', async e => {
 const search = $('assetSearch'), list = $('assetList');
 function showMatches(q){
   q = (q || '').trim().toUpperCase();
-  const m = ASSETS.filter(a => !q || a.toUpperCase().includes(q));
-  if (!m.length){ list.innerHTML = '<div class="match empty">No asset matches.</div>'; list.style.display = 'block'; return; }
+  let m = ASSETS.filter(a => !q || a.toUpperCase().includes(q));
+  const only90 = $('payFilter') && $('payFilter').checked;
+  if (only90){
+    m = m.filter(a => { const p = payouts[a]; return p && p.payout != null && p.payout >= 90; });
+  }
+  if (!m.length){ list.innerHTML = '<div class="match empty">No asset matches' + (only90 ? ' at 90%+ payout' : '') + '.</div>'; list.style.display = 'block'; return; }
   list.innerHTML = m.map(a => '<div class="match" data-a="' + a + '">' + a + payLabel(a) + '</div>').join('') +
-    '<div class="match-count">' + m.length + ' assets — scroll or type to filter</div>';
+    '<div class="match-count">' + m.length + ' assets' + (only90 ? ' — 90%+ payout only' : '') + ' — scroll or type to filter</div>';
   list.style.display = 'block';
 }
 search.addEventListener('input', () => showMatches(search.value));
@@ -1582,21 +1820,42 @@ $('autoToggle').addEventListener('change', e => {
   autoOn = e.target.checked;
   $('autoPill').textContent = autoOn ? 'AUTO ON' : 'AUTO OFF';
   $('autoPill').className = 'auto-pill ' + (autoOn ? 'on' : 'off');
-  countdown = 30;
+  countdown = REFRESH_S;
 });
-setInterval(() => { $('clock').textContent = dhakaNow().time + ' Dhaka'; }, 1000);
+setInterval(() => {
+  const n = dhakaNow();
+  $('clock').textContent = n.time + ' Dhaka';
+  // Day progress: % of the Dhaka day elapsed.
+  const pct = (n.min * 60 + n.second) / 86400 * 100;
+  const bar = $('dayBar');
+  if (bar) bar.style.width = pct.toFixed(1) + '%';
+  const lbl = $('dayBarLabel');
+  if (lbl) lbl.textContent = 'Day ' + pct.toFixed(0) + '% elapsed — ' + n.hhmm + ' Dhaka';
+}, 1000);
 setInterval(() => {
   if (!autoOn) return;
   countdown--;
-  $('autoBar').style.width = ((30 - countdown) / 30 * 100) + '%';
+  $('autoBar').style.width = ((REFRESH_S - countdown) / REFRESH_S * 100) + '%';
   $('autoText').textContent = 'Next refresh in ' + countdown + 's';
-  if (countdown <= 0){ countdown = 30; refreshIfToday(); }
+  if (countdown <= 0){ countdown = REFRESH_S; refreshIfToday(); }
 }, 1000);
 setInterval(() => {
   // Live-candle countdown, every second — always visible in the chart
   // header while viewing today (Quotex-style), never blank.
   const el = $('liveCountdown');
   const now = dhakaNow();
+  // Tick age next to the price ("last tick 2s ago") + countdown ring.
+  const age = $('tickAge');
+  if (age){
+    age.textContent = (liveTick && liveTick.ts != null)
+      ? 'last tick ' + Math.max(0, Math.round(Date.now() / 1000 - liveTick.ts)) + 's ago' : '';
+  }
+  const ring = $('cdRingFg');
+  if (ring){
+    const remain = 59 - now.second;
+    ring.style.strokeDashoffset = (56.55 * (1 - remain / 60)).toFixed(1);
+    ring.parentElement.style.display = (cur.date === now.date) ? '' : 'none';
+  }
   if (cur.date !== now.date){ el.textContent = ''; el.className = 'live-countdown'; return; }
   if (liveTick && liveTick.price != null){
     if (isTickStale()){
@@ -1613,26 +1872,150 @@ setInterval(() => {
     el.className = 'live-countdown';
   }
 }, 1000);
+// --- prev / next day (the manual date input stays for 20-25 day jumps) ---
+function shiftDay(delta){
+  const d = new Date(cur.date + 'T00:00:00');
+  d.setDate(d.getDate() + delta);
+  const ns = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' +
+    String(d.getDate()).padStart(2, '0');
+  $('dateInput').value = ns;
+  loadAsset(cur.asset, ns);
+}
+$('prevDay').addEventListener('click', () => shiftDay(-1));
+$('nextDay').addEventListener('click', () => shiftDay(1));
+
+// --- favorites (localStorage pins) + last-viewed asset ---
+function getFavs(){
+  try { return JSON.parse(localStorage.getItem('viewer_favs') || '[]'); } catch (e){ return []; }
+}
+function saveFavs(f){ try { localStorage.setItem('viewer_favs', JSON.stringify(f)); } catch (e){} }
+function renderFavs(){
+  const favs = getFavs();
+  const row = $('favRow');
+  if (!row) return;
+  row.innerHTML = (favs.length ? '<span>★ Favorites:</span> ' : '') + favs.map(a =>
+    '<button type="button" class="fav-chip" data-a="' + esc(a) + '">★ ' + esc(a) + '</button>').join('');
+  row.querySelectorAll('.fav-chip').forEach(c => c.addEventListener('click', () => {
+    search.value = c.dataset.a; loadAsset(c.dataset.a, $('dateInput').value);
+  }));
+  const star = $('favStar');
+  if (star) star.textContent = favs.includes(cur.asset) ? '★' : '☆';
+}
+$('favStar').addEventListener('click', () => {
+  const favs = getFavs();
+  const i = favs.indexOf(cur.asset);
+  if (i >= 0) favs.splice(i, 1); else favs.push(cur.asset);
+  saveFavs(favs); renderFavs();
+});
+$('payFilter').addEventListener('change', () => showMatches(search.value));
+$('showAllBtn').addEventListener('click', () => { showAllRows = !showAllRows; renderAll(); });
+
+// --- fullscreen chart (canvas is re-fitted so it stays crisp) ---
+function fitChartCanvas(){
+  const cv = $('ch');
+  const w = cv.clientWidth || 940;
+  const h = document.fullscreenElement ? Math.max(240, window.innerHeight - 140) : 240;
+  const dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  cv.style.height = h + 'px';
+  drawChart();
+}
+$('fsChart').addEventListener('click', () => {
+  const card = document.querySelector('.chart-card');
+  if (document.fullscreenElement){ document.exitFullscreen(); }
+  else if (card.requestFullscreen){ card.requestFullscreen(); }
+});
+document.addEventListener('fullscreenchange', fitChartCanvas);
+window.addEventListener('resize', () => { clearTimeout(window.__rzT); window.__rzT = setTimeout(fitChartCanvas, 200); });
+
+// --- ticker tape (top payouts, one /api/ticker call, 60s refresh) ---
+async function loadTicker(){
+  try {
+    const r = await fetch('/api/ticker');
+    const j = await r.json();
+    const items = (j.ticker || []).map(t =>
+      '<span class="tick-item"><b>' + esc(t.asset) + '</b>' +
+      '<span class="pay">' + (t.payout != null ? t.payout + '%' : '—') + '</span>' +
+      '<span class="pr">' + (t.price != null ? fmtPrice(t.price) : '—') + '</span></span>').join('');
+    const track = $('tickerTrack');
+    if (items){ track.innerHTML = items + items; }  // duplicated for a seamless loop
+    else { track.innerHTML = '<span class="tick-item">Ticker unavailable</span>'; }
+  } catch (e){ /* ticker is a bonus — the page works without it */ }
+}
+
+// --- win-rate heatmap (24 hourly cells, best_times cached 5 min) ---
+let heatCache = {key: '', at: 0, data: null};
+async function loadHeatmap(){
+  const key = cur.asset + '|' + cur.date;
+  const now = Date.now();
+  if (heatCache.key === key && now - heatCache.at < 5 * 60 * 1000){
+    renderHeatmap(heatCache.data);
+    return;
+  }
+  try {
+    const r = await fetch('/api/best_times?asset=' + encodeURIComponent(cur.asset) +
+      '&date=' + encodeURIComponent(cur.date) + '&days=5');
+    const j = await r.json();
+    heatCache = {key: key, at: now, data: j};
+    renderHeatmap(j);
+  } catch (e){ /* heatmap is a bonus — the chart works without it */ }
+}
+function renderHeatmap(j){
+  const slots = (j && j.slots) || [];
+  bestSlots = slots.filter(s => s.win_pct >= 85);
+  const byHour = {};
+  slots.forEach(s => {
+    const h = +s.hhmm.slice(0, 2);
+    if (byHour[h] === undefined || s.win_pct > byHour[h]) byHour[h] = s.win_pct;
+  });
+  let h = '';
+  for (let hh = 0; hh < 24; hh++){
+    const v = byHour[hh];
+    const cls = v === undefined ? '' : (v >= 85 ? 'h85' : (v >= 75 ? 'h75' : (v >= 70 ? 'h70' : 'h60')));
+    const title = String(hh).padStart(2, '0') + ':00 — ' + (v === undefined ? 'no data' : v.toFixed(1) + '% win');
+    h += '<div class="cell ' + cls + '" title="' + title + '"></div>';
+  }
+  $('heatmap').innerHTML = h;
+  drawChart();  // markers depend on bestSlots
+}
+
+fitChartCanvas();
 renderAll();
+renderFavs();
 setUpdated();
 $('clock').textContent = dhakaNow().time + ' Dhaka';
 $('sigAsset').value = cur.asset; $('sigDate').value = cur.date;
 $('cmpSelect').innerHTML = ASSETS.map(a => '<option value="' + a + '">' + a + '</option>').join('');
 loadPayouts();
 loadBotStatus();
+loadTicker();
 pollLiveTick();
 setInterval(pollLiveTick, 1000);
 setInterval(loadBotStatus, 60000);
+setInterval(loadTicker, 60000);
+// Reopen the last-viewed asset (no ?asset= in the URL): the server
+// rendered its default asset, then the last asset loads right away.
+try {
+  const saved = localStorage.getItem('viewer_last_asset');
+  if (!new URLSearchParams(location.search).get('asset') && saved && saved !== cur.asset && ASSETS.includes(saved)){
+    loadAsset(saved, cur.date);
+  }
+} catch (e){}
 """
 
 
 def page_html(asset, date_str, assets, rows, error="", tf=15):
+    # First paint shows the last 50 rows only (the JS keeps the same
+    # rule on every refresh); "Show all" reveals the whole day.
+    shown = rows[-50:]
     trs = "".join(
         f"<tr><td>{r['time']}</td><td>{fmt_price(r['open'])}</td>"
         f"<td>{fmt_price(r['high'])}</td><td>{fmt_price(r['low'])}</td>"
         f"<td>{fmt_price(r['close'])}</td><td>{dir_pill(r)}</td></tr>"
-        for r in rows
+        for r in shown
     )
+    row_count_text = (f"Showing last {len(shown)} of {len(rows)} candles"
+                      if len(rows) > 50 else f"{len(rows)} candles")
     popular = [a for a in ("BTCUSD_otc", "EURUSD_otc", "USDPKR_otc", "USDMXN_otc")
                if a in assets]
     chips = "".join(
@@ -1646,28 +2029,35 @@ def page_html(asset, date_str, assets, rows, error="", tf=15):
     return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Candles — {html.escape(asset or '')} {html.escape(date_str)}</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230a0a0c'/%3E%3Ctext x='32' y='43' font-family='Arial,sans-serif' font-size='26' font-weight='800' fill='%2310b981' text-anchor='middle'%3ELM%3C/text%3E%3C/svg%3E">
 <style>{CSS}</style>
 </head><body><div class="topbar"></div><div class="wrap">
 <header class="hero card">
-  <div class="brand"><div class="logo">BF</div><div>
-    <h1>BLUE FISH <span>PRIME</span></h1>
-    <p>LITTLE MATRIX &bull; CANDLE VIEWER</p>
+  <div class="brand"><div class="logo"><svg width="30" height="30" viewBox="0 0 64 64"><text x="32" y="44" font-family="Arial,sans-serif" font-size="30" font-weight="800" fill="#fff" text-anchor="middle">LM</text></svg></div><div>
+    <h1>LITTLE <span>MATRIX</span></h1>
+    <p>CANDLE VIEWER &bull; BLUE FISH PRIME</p>
   </div></div>
   <div class="hero-right">
     <div id="clock" class="clock">--:--:-- Dhaka</div>
     <span id="autoPill" class="auto-pill on">AUTO ON</span>
   </div>
 </header>
+<div class="ticker-wrap card"><div id="tickerTrack" class="ticker-track"><span class="tick-item">Loading ticker…</span></div></div>
 <form id="showForm" class="card controls" method="get" action="/">
   <div class="search">
     <input id="assetSearch" name="asset" type="text" value="{html.escape(asset or '')}"
       placeholder="Search asset... e.g. EURUSD" autocomplete="off" spellcheck="false">
     <div id="assetList" class="asset-list"></div>
   </div>
+  <button type="button" id="favStar" class="day-btn" title="Pin this asset as a favorite">☆</button>
   <input id="dateInput" name="date" type="date" value="{html.escape(date_str)}">
+  <button type="button" id="prevDay" class="day-btn" title="Previous day">‹</button>
+  <button type="button" id="nextDay" class="day-btn" title="Next day">›</button>
   <button type="submit">Show</button>
   <label class="auto-toggle"><input id="autoToggle" type="checkbox" checked> Auto-refresh</label>
+  <label class="auto-toggle"><input id="payFilter" type="checkbox"> 90%+ only</label>
 </form>
+<div id="favRow" class="fav-row"></div>
 <div class="chips">Quick: {chips}</div>
 <p id="errLine" class="err">{err}</p>
 <div class="asset-head card">
@@ -1681,6 +2071,7 @@ def page_html(asset, date_str, assets, rows, error="", tf=15):
       <div class="head-label">LIVE PRICE</div>
       <div id="lastPrice" class="last-price">—</div>
       <div id="chgLine" class="chg-line"></div>
+      <div id="tickAge" class="tick-age"></div>
     </div>
     <span id="liveBadge" class="badge hist">—</span>
   </div>
@@ -1696,7 +2087,10 @@ def page_html(asset, date_str, assets, rows, error="", tf=15):
   <span id="gapsLine">Gaps: —</span>
   <span id="updatedAt">Updated —</span>
   <span class="auto-progress"><span id="autoBar"></span></span>
-  <span id="autoText">Next refresh in 30s</span>
+  <span id="autoText">Next refresh in 10s</span>
+  <div style="flex-basis:100%"></div>
+  <div class="day-progress" style="flex:1"><span id="dayBar"></span></div>
+  <span id="dayBarLabel" class="day-progress-label"></span>
 </div>
 <div class="card">
   <p class="panel-title">BOT STATUS</p>
@@ -1713,9 +2107,14 @@ def page_html(asset, date_str, assets, rows, error="", tf=15):
     <button type="button" id="zoomIn" class="tf-btn zoom-btn">+</button>
     <button type="button" id="zoomReset" class="tf-btn">Full day</button>
     <button type="button" id="dlPng" class="tf-btn" title="Download the chart as a PNG image">⬇ PNG</button>
+    <button type="button" id="fsChart" class="tf-btn" title="Fullscreen chart">⛶ Fullscreen</button>
+    <svg id="cdRing" class="cd-ring" width="22" height="22" viewBox="0 0 22 22"><circle class="ring-bg" cx="11" cy="11" r="9" fill="none" stroke-width="2"/><circle id="cdRingFg" class="ring-fg" cx="11" cy="11" r="9" fill="none" stroke-width="2" stroke-dasharray="56.55" stroke-dashoffset="0"/></svg>
     <span id="liveCountdown" class="live-countdown"></span>
   </div>
   <canvas id="ch" width="940" height="240"></canvas>
+  <div id="hoverInfo"></div>
+  <div id="heatmap" class="heatmap"></div>
+  <p class="heatmap-note">Hourly win% (past 5 days) — green ≥85%, amber 70–85%. Dots on the chart mark the ≥85% slots.</p>
   <p class="marker-note">Red bands = missing candles. Dashed candle = live forming candle.</p>
 </div>
 <div class="card">
@@ -1745,12 +2144,13 @@ def page_html(asset, date_str, assets, rows, error="", tf=15):
     <span class="panel-title" style="margin:0">1-MIN CANDLES</span>
     <button type="button" id="dlJson" class="btn ghost">⬇ JSON</button>
     <button type="button" id="dlCsv" class="btn ghost">⬇ CSV</button>
+    <button type="button" id="showAllBtn" class="btn ghost">Show all</button>
   </div>
   <table><thead><tr><th>Time</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Dir</th></tr></thead>
   <tbody id="tbody">{trs}</tbody></table>
-  <p id="rowCount" class="row-count">{len(rows)} candles</p>
+  <p id="rowCount" class="row-count">{row_count_text}</p>
 </div>
-<footer>Data: littlematrix-db (read-only) &bull; Auto-refresh every 30s for today &bull; All times Dhaka</footer>
+<footer>Data: littlematrix-db (read-only) &bull; Auto-refresh every 10s for today &bull; All times Dhaka</footer>
 </div>
 <script id="init" type="application/json">{init}</script>
 <script>{JS}</script>
@@ -1768,13 +2168,22 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def _send(self, body, ctype="text/html; charset=utf-8", code=200, extra=None):
+        """Send a response, gzipping it when the client accepts gzip
+        and the body is worth compressing (a 1440-candle JSON day is
+        ~100 KB raw, ~10 KB gzipped). HEAD requests get headers only."""
         b = body.encode() if isinstance(body, str) else body
+        headers = dict(extra or {})
+        if len(b) > 512 and "gzip" in self.headers.get("Accept-Encoding", ""):
+            b = gzip.compress(b, compresslevel=6)
+            headers["Content-Encoding"] = "gzip"
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(b)))
-        for k, v in (extra or {}).items():
+        for k, v in headers.items():
             self.send_header(k, v)
         self.end_headers()
+        if getattr(self, "_head_only", False):
+            return  # HEAD: headers only, no body
         try:
             self.wfile.write(b)
         except (BrokenPipeError, ConnectionResetError):
@@ -1800,6 +2209,12 @@ class Handler(BaseHTTPRequestHandler):
             return False
         _, given = decoded.split(":", 1)
         return hmac.compare_digest(given, pw)
+
+    def do_HEAD(self):
+        """HEAD: same routing as GET, headers only (lets `curl -I`
+        check the service and the gzip headers)."""
+        self._head_only = True
+        self.do_GET()
 
     def do_GET(self):
         # Password gate: EVERY request (pages + API) when set.
@@ -1845,9 +2260,13 @@ class Handler(BaseHTTPRequestHandler):
             asset = normalize_asset((q.get("asset") or [""])[0] or "")
             return self._send_json(STORE.live_tick(asset))
         if path == "/api/payouts":
-            return self._send_json({"payouts": STORE.payouts()})
+            return self._send_json(
+                {"payouts": _cached("payouts", 60, STORE.payouts)})
         if path == "/api/bot_status":
-            return self._send_json(STORE.bot_status())
+            return self._send_json(_cached("bot_status", 30, STORE.bot_status))
+        if path == "/api/ticker":
+            return self._send_json(
+                {"ticker": _cached("ticker", 30, STORE.ticker)})
         if path == "/api/best_times":
             asset = normalize_asset((q.get("asset") or [""])[0] or "")
             days = _int("days", 5, 1, 10)
@@ -1856,7 +2275,7 @@ class Handler(BaseHTTPRequestHandler):
                 datetime.strptime(ref, "%Y-%m-%d")
             except ValueError:
                 ref = today_dhaka_str()
-            return self._send_json(STORE.best_times(asset, days, ref))
+            return self._send_json(STORE_HEAVY.best_times(asset, days, ref))
         if path == "/api/signals":
             asset = normalize_asset((q.get("asset") or [""])[0] or "")
             date_str = (q.get("date") or [""])[0] or today_dhaka_str()
@@ -1868,7 +2287,7 @@ class Handler(BaseHTTPRequestHandler):
             pct = _int("pct", 70, 0, 100)
             gap = (q.get("gap") or ["1"])[0].lower() not in ("0", "false", "no")
             return self._send_json(
-                STORE.signals(asset, date_str, days, pct, apply_gap=gap))
+                STORE_HEAVY.signals(asset, date_str, days, pct, apply_gap=gap))
 
         assets = STORE.assets()
         if path == "/api/assets":
@@ -1880,7 +2299,8 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             date_str = today_dhaka_str()
         if path == "/api/candles":
-            _, rows = STORE.candles(asset, date_str)
+            since = (q.get("since") or [""])[0] or None
+            _, rows = STORE.candles(asset, date_str, since=since)
             return self._send_json(
                 {"asset": asset, "date": date_str, "count": len(rows), "candles": rows})
         if path != "/":
@@ -1897,7 +2317,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send(page_html(asset, date_str, assets, rows, err, tf=tf))
 
 def main():
-    global STORE
+    global STORE, STORE_HEAVY
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=DEFAULT_PORT)
     ap.add_argument("--demo", action="store_true",
@@ -1905,9 +2325,14 @@ def main():
     args = ap.parse_args()
     if args.demo:
         STORE = Store(connect_demo(), demo=True)
+        # Demo: one in-memory DB only — the heavy path shares it.
+        STORE_HEAVY = STORE
         print("Demo mode — fake sample data only, not your real DB.")
     else:
         STORE = Store(connect_real())
+        # Real mode: a second connection for the heavy endpoints, so
+        # best_times / signals can never block candles / live_tick.
+        STORE_HEAVY = Store(connect_real())
         print(f"Connected. Assets in DB: {len(STORE.assets())}")
     if _viewer_password():
         print("Password protection is ON (VIEWER_PASSWORD is set).")

@@ -22,7 +22,7 @@
 ## ৩. ব্যবহার
 
 - পেজ খুলে search box-এ asset-এর নাম লিখো (যেমন EURUSD) — নিচে list আসবে, বেছে নাও; অথবা Quick chip-এ চাপ দাও। date দাও → পুরো দিনের candle টেবিল + চার্ট আসবে (ঢাকা সময়)
-- **Auto-refresh:** আজকের date হলে প্রতি ৩০ সেকেন্ডে নিজে নিজে নতুন candle আনবে — reload করতে হবে না। বন্ধ করতে চাইলে Auto-refresh টিক চিহ্ন তুলে দাও
+- **Auto-refresh:** আজকের date হলে প্রতি ১০ সেকেন্ডে নিজে নিজে শুধু নতুন candle আনবে (পুরো দিন আবার download হয় না) — reload করতে হবে না। বন্ধ করতে চাইলে Auto-refresh টিক চিহ্ন তুলে দাও
 - **LIVE badge:** last candle ২ মিনিটের মধ্যে হলে সবুজ LIVE দেখাবে, পুরনো হলে STALE/DELAYED দেখাবে (কত মিনিট আগের সেটাও লেখা থাকবে)
 - **CANDLE CHART:** লাইন চার্টের বদলে এখন আসল candlestick চার্ট — সবুজ/লাল candle, wick সহ। উপরে 1m / 5m / 15m / 1h বাটন আছে — পুরো দিন দেখতে 15m বা 1h ভালো, 1m-এ প্রতিটা মিনিটের candle দেখাবে (নিচের টেবিল সবসময় 1-min candle-ই দেখায়)। **Timeframe মনে থাকে:** 1m বেছে নিলে refresh বা পেজ reload করলেও 1m-ই থাকবে, 15m-এ ফিরে যাবে না
 - **ZOOM:** চার্টের উপরে mouse wheel ঘোরালে zoom in/out হবে (cursor যেখানে সেখানেই zoom হবে), চার্ট ধরে টানলে (drag) ডানে-বামে সরানো যাবে। ফোনে **+ / −** বাটন চাপলে zoom হবে, **Full day** চাপলে আবার পুরো দিন দেখাবে। নতুন candle আসলে zoom আর reset হয় না — live edge-এ থাকলে view নিজে নিজে ডানে সরে যাবে যাতে latest candle দেখা যায়, আর পুরনো candle দেখতে থাকলে view যেখানে ছিল সেখানেই থাকবে
@@ -32,11 +32,8 @@
 - **COMPARE:** সর্বোচ্চ ৩টা asset বেছে একসাথে compare করো — normalized % change লাইন (১০০ থেকে শুরু), legend-এ প্রতিটার % change লেখা থাকবে
 - **Download:** টেবিলের উপরে ⬇ JSON / ⬇ CSV বাটন — বর্তমান asset+date-র ডেটা ডাউনলোড হবে। চার্টের ⬇ PNG বাটন — চার্টের ছবি (PNG) ডাউনলোড হবে
 - **LIVE candle (Fix 11):** বট live tick পাঠালে প্রতি সেকেন্ডে আপডেট হওয়া forming candle চার্টে দেখাবে (dashed outline + LIVE লেখা), সাথে চার্টের উপরে বড় করে countdown — candle close হতে কত সেকেন্ড বাকি, আর ১০ সেকেন্ড tick না আসলে STALE লেখা। বট এখনো tick না পাঠালে ভিউয়ার আগের মতোই চলবে — live candle শুধু লুকানো থাকবে
-- **Payout:** search list, quick chip আর header-এ প্রতিটা asset-এর payout % দেখাবে (বটের `payouts` টেবিল থেকে)
-- **BOT STATUS:** পেজের উপরে বটের status bar — last/next collection, live stream state, Stopped/Resumed asset, Quotex session, free/premium ON/OFF
-- **SIGNAL GENERATOR:** asset + date + days + win% দিয়ে ভিউয়ার থেকেই signal list বানাও — বটের majority-vote লজিক (৫ দিনের HH:MM ভোট, strength filter, ৭ মিনিট gap)
-- JSON হিসেবে চাইলে: `https://blue-fish-candle-viewer.onrender.com/api/candles?asset=BTCUSD_otc&date=2026-11-26`
-- আরও API: `/api/best_times?asset=...&days=5`, `/api/signals?asset=...&date=...&days=5&pct=70`, `/api/payouts`, `/api/live_tick?asset=...`, `/api/bot_status`, `/api/assets`
+- **নতুন (২০২৬-১২-০১ আপগ্রেড):** glass theme (গাঢ় কালো + emerald accent, frosted glass card), উপরে live ticker tape (top payout asset), বড় live price — tick এলে সবুজ/লাল flash করবে, পাশে "last tick Xs ago" দেখাবে। টেবিলে প্রথমে শেষ ৫০টা row দেখাবে, "Show all" চাপলে পুরো দিন। Date-এর পাশে আগের/পরের দিনের বোতাম (manual date input-ও আছে — ২০-২৫ দিন পেছনে যেতে date টাইপ করো)। ☆ চাপলে asset favorite-এ pin হবে, আর শেষ দেখা asset মনে থাকবে — পরেরবার খুললেই সেটা আসবে। Search-এ "90%+ only" টিক দিলে শুধু ৯০%+ payout-এর asset দেখাবে। চার্টে LITTLE MATRIX watermark, hover করলে crosshair + ওই candle-এর O/H/L/C দেখাবে, চার্টের নিচে ২৪ ঘণ্টার win% heatmap + chart-এ best-time (≥৮৫%) dot। চার্ট fullscreen বোতাম, forming candle-এর গোল countdown ring, আর দিনের progress bar। API-ও gzip হয় আর bot status/payout cache হয়, তাই loading আগের চেয়ে অনেক fast
+- আরও API: `/api/best_times?asset=...&days=5`, `/api/signals?asset=...&date=...&days=5&pct=70`, `/api/payouts`, `/api/live_tick?asset=...`, `/api/bot_status`, `/api/assets`, `/api/ticker`, `/api/candles?asset=...&date=...&since=HH:MM` (শুধু নতুন candle)
 
 ## ৪. পাসওয়ার্ড সুরক্ষা (ঐচ্ছিক)
 

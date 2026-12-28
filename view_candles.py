@@ -326,7 +326,12 @@ def connect_real():
     # connect_timeout: a stuck connect (DB busy with the backfill
     # worker) must fail fast instead of hanging for minutes — the
     # lazy store retries it in the background.
-    return psycopg2.connect(url, connect_timeout=10)
+    conn = psycopg2.connect(url, connect_timeout=10, keepalives=1, keepalives_idle=30, keepalives_interval=10, keepalives_count=3)
+    conn.set_session(readonly=True, autocommit=True)
+    try:
+        with conn.cursor() as cur: cur.execute("SET statement_timeout = '8000'")
+    except Exception: pass
+    return conn
 
 
 def connect_demo():
@@ -424,9 +429,17 @@ class Store:
     @_locked
     @_db_retry
     def assets(self):
+        now=time.time(); hit=getattr(self,"_assets_cache",None)
+        if hit and now-hit[0]<300: return list(hit[1])
         cur = self.conn.cursor()
-        cur.execute("SELECT DISTINCT asset FROM candles ORDER BY asset")
-        return [r[0] for r in cur.fetchall()]
+        # payouts is tiny vs candles; fall back to DISTINCT if empty
+        try:
+            cur.execute("SELECT asset FROM payouts ORDER BY asset"); out=[r[0] for r in cur.fetchall()]
+        except Exception:
+            self._rollback(); out=[]
+        if not out:
+            cur.execute("SELECT DISTINCT asset FROM candles ORDER BY asset"); out=[r[0] for r in cur.fetchall()]
+        self._assets_cache=(now,out); return list(out)
 
     @_locked
     @_db_retry
@@ -469,26 +482,19 @@ class Store:
 
     @_locked
     @_db_retry
-    def dates(self, asset=None):
-        """Dhaka dates that have candles (for one asset, or all)."""
+    def dates(self, asset=None, limit=15):
+        """Recent Dhaka dates for one asset (bounded; never full scan)."""
+        if not asset: return []
         try:
-            cur = self.conn.cursor()
-            if asset:
-                cur.execute(
-                    f"SELECT ts FROM candles WHERE asset = {self.ph} ORDER BY ts",
-                    (normalize_asset(asset),))
+            cur=self.conn.cursor()
+            if self.demo:
+                cur.execute("SELECT DISTINCT date(ts,'+6 hours') d FROM candles WHERE asset=? ORDER BY d DESC LIMIT ?",(normalize_asset(asset),int(limit)))
             else:
-                cur.execute("SELECT ts FROM candles ORDER BY ts")
-            out = set()
-            for (ts,) in cur.fetchall():
-                out.add(_parse_ts(ts).astimezone(DHAKA).strftime("%Y-%m-%d"))
-            return sorted(out)
+                cur.execute("SELECT DISTINCT (ts AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Dhaka')::date d FROM candles WHERE asset=%s ORDER BY d DESC LIMIT %s",(normalize_asset(asset),int(limit)))
+            return sorted(str(r[0])[:10] for r in cur.fetchall())
         except Exception as e:
-            if _is_conn_error(e):
-                self._rollback()
-                raise
-            self._rollback()
-            return []
+            if _is_conn_error(e): self._rollback(); raise
+            self._rollback(); return []
 
     @_locked
     @_db_retry
@@ -521,7 +527,7 @@ class Store:
                 "SELECT asset, payout_1m, is_open, updated_at FROM payouts")
             rows = [{"asset": a,
                      "payout": float(p) if p is not None else None,
-                     "open": bool(o), "updated_at": u}
+                     "open": bool(o), "updated_at": str(u) if u is not None else None}
                     for a, p, o, u in cur.fetchall()]
             rows.sort(key=lambda r: (-(r["payout"] if r["payout"] is not None else -1),
                                      r["asset"]))
@@ -596,8 +602,12 @@ class Store:
         candle is simply hidden). Never raises."""
         asset = normalize_asset(asset)
         if self.demo:
-            return self._demo_live_tick(asset)
-        raw = self.get_state("live_ticks")
+            d=self._demo_live_tick(asset); d["server_now"]=time.time(); return d
+        now=time.time(); cache=getattr(self,"_live_cache",None)
+        if cache and now-cache[0]<0.2:
+            raw=cache[1]
+        else:
+            raw = self.get_state("live_ticks"); self._live_cache=(now,raw)
         empty = {"asset": asset, "price": None, "ts": None, "stale": True,
                  "minute": None, "open": None, "high": None,
                  "low": None, "close": None}
@@ -619,12 +629,13 @@ class Store:
         price = _fnum(entry.get("price", entry.get("close")))
         ts = _parse_tick_ts(entry.get("ts"))
         stale = True if ts is None else (time.time() - ts > LIVE_STALE_SECONDS)
-        return {"asset": asset, "price": price, "ts": ts, "stale": stale,
+        vals=[_fnum(entry.get(k)) for k in ("open","high","low","close")]
+        if any(v is not None and not math.isfinite(v) for v in vals+[price]): price=None; vals=[None]*4
+        if all(v is not None for v in vals):
+            vals[1]=max(vals); vals[2]=min(vals)
+        return {"asset": asset, "price": price, "ts": ts, "stale": stale, "server_now": time.time(),
                 "minute": entry.get("minute"),
-                "open": _fnum(entry.get("open")),
-                "high": _fnum(entry.get("high")),
-                "low": _fnum(entry.get("low")),
-                "close": _fnum(entry.get("close"))}
+                "open": vals[0], "high": vals[1], "low": vals[2], "close": vals[3]}
 
     @_locked
     @_db_retry
@@ -883,10 +894,10 @@ def _cached(key, ttl, fn):
         hit = _CACHE.get(key)
         if hit and now - hit[0] < ttl:
             return hit[1]
-    val = fn()
     with _CACHE_LOCK:
-        _CACHE[key] = (time.time(), val)
-    return val
+        hit = _CACHE.get(key)
+        if hit and time.time() - hit[0] < ttl: return hit[1]
+        val = fn(); _CACHE[key] = (time.time(), val); return val
 
 
 # -------------------------------------------------------------- HTML ----
@@ -1194,7 +1205,7 @@ let tf = initialTf();
 let loadToken = 0;      // guards the loadAsset retry (see below)
 let payouts = {};       // asset -> {payout, open, updated_at}
 let liveTick = null;    // last /api/live_tick result {price, ts, stale}
-let liveCandle = null;  // forming candle {minute HH:MM, open, high, low, close}
+let liveCandle = null; let animFrom=null, animTo=null, animStart=0, animRaf=0;
 
 function aggregate(rows, tfMin){
   // Group 1-min rows into tfMin-minute candles, aligned to the day:
@@ -1245,7 +1256,7 @@ function headerPrice(){
 
 function drawChart(){
   const cv = $('ch'), ctx = cv.getContext('2d');
-  const W = cv.width, H = cv.height;
+  const dpr=window.devicePixelRatio||1; ctx.setTransform(dpr,0,0,dpr,0,0); const W=cv.width/dpr, H=cv.height/dpr;
   ctx.clearRect(0, 0, W, H);
   // LITTLE MATRIX watermark — faint, straight, centred (bot Fix 49 style).
   ctx.save();
@@ -1643,8 +1654,8 @@ async function loadAsset(asset, date, keepView, _retried){
     }
     return;
   }
-  {
-    // Bug fix (the owner, 2026-11-27): the 10s auto-refresh calls
+  if (myToken !== loadToken) return;
+  { the 10s auto-refresh calls
     // loadAsset for the SAME asset/date — it used to reset view to
     // null every time, so the chart zoomed out whenever a new candle
     // arrived. Now a refresh (keepView) keeps the zoom; only a real
@@ -1698,7 +1709,7 @@ function mergeCandles(existing, fresh){
 // replace rows, never duplicate them.
 let incInFlight = false;
 async function loadIncremental(){
-  if (incInFlight) return;  // the running poll brings the same rows
+  if (incInFlight) return; const incAsset=cur.asset, incDate=cur.date;  // the running poll brings the same rows
   if (!cur.rows.length){
     loadAsset(cur.asset, cur.date, true);
     return;
@@ -1715,6 +1726,7 @@ async function loadIncremental(){
       '&date=' + encodeURIComponent(cur.date) + '&since=' + encodeURIComponent(since));
     const j = await r.json();
     if (!r.ok || !j || j.error || !Array.isArray(j.candles)) return;  // next tick retries
+    if (incAsset!==cur.asset||incDate!==cur.date) return;
     const fresh = j.candles;
     if (fresh.length){
       const oldTotal = aggRows().length;
@@ -1785,12 +1797,16 @@ async function loadBotStatus(){
 }
 
 // --- live tick (Fix 11): 1s poll, forming candle, countdown ---
+let tickInFlight=false, tickSeq=0;
 async function pollLiveTick(){
-  if (!cur.asset) return;
+  if (!cur.asset || tickInFlight || document.hidden) return;
+  tickInFlight=true; const asset=cur.asset, seq=++tickSeq;
   try {
-    const r = await fetch('/api/live_tick?asset=' + encodeURIComponent(cur.asset));
-    handleTick(await r.json());
-  } catch (e){ /* keep the last tick state; the badge falls back to candle status */ }
+    const r = await fetch('/api/live_tick?asset=' + encodeURIComponent(asset), {cache:'no-store'});
+    if (!r.ok) return; const j=await r.json();
+    if (seq!==tickSeq || asset!==cur.asset || (j.asset && j.asset!==cur.asset)) return;
+    handleTick(j);
+  } catch (e){} finally { tickInFlight=false; }
 }
 // The bot publishes the forming candle's minute in UTC ("YYYY-MM-DD
 // HH:MM"); the chart's rows are Dhaka HH:MM. Convert it, so the live
@@ -1809,8 +1825,9 @@ function utcMinuteToDhaka(minuteStr){
 }
 function handleTick(j){
   if (!j || j.price == null || j.ts == null){
-    liveTick = null; liveCandle = null; updateBadge(); return;
+    liveTick = null; liveCandle = null; animTo=null; updateBadge(); updateHeaderPrice(); drawChart(); return;
   }
+  if (j.server_now && j.ts && j.server_now-j.ts>15){ liveTick={price:j.price,ts:j.ts,stale:true}; liveCandle=null; animTo=null; updateBadge(); drawChart(); return; }
   liveTick = {price: j.price, ts: j.ts, stale: !!j.stale};
   const now = dhakaNow();
   if (cur.date !== now.date){ liveCandle = null; updateBadge(); updateHeaderPrice(); return; }
@@ -1835,9 +1852,19 @@ function handleTick(j){
       liveCandle.close = j.price;
     }
   }
-  updateHeaderPrice();
+  // Smooth movement between real ticks (collector publishes ~5s):
+  // animate close only, never invent high/low; endpoint is exact.
+  if (liveCandle && animTo && animTo.minute===liveCandle.minute && animTo.close!==liveCandle.close){
+    animFrom={...animTo}; animTo={...liveCandle}; animStart=performance.now();
+    cancelAnimationFrame(animRaf);
+    const step=t=>{ const k=Math.min(1,(t-animStart)/700), e=1-Math.pow(1-k,3);
+      liveCandle={...animTo, close:animFrom.close+(animTo.close-animFrom.close)*e,
+        high:Math.max(animTo.high,animFrom.close+(animTo.close-animFrom.close)*e),
+        low:Math.min(animTo.low,animFrom.close+(animTo.close-animFrom.close)*e)};
+      updateHeaderPrice(); drawChart(); if(k<1) animRaf=requestAnimationFrame(step); };
+    animRaf=requestAnimationFrame(step);
+  } else { animTo=liveCandle?{...liveCandle}:null; updateHeaderPrice(); drawChart(); }
   updateBadge();
-  drawChart();
 }
 
 // --- compare 2–3 assets (normalized % change, indexed to 100) ---
@@ -1974,7 +2001,7 @@ function showMatches(q){
     m = m.filter(a => { const p = payouts[a]; return p && p.payout != null && p.payout >= 90; });
   }
   if (!m.length){ list.innerHTML = '<div class="match empty">No asset matches' + (only90 ? ' at 90%+ payout' : '') + '.</div>'; list.style.display = 'block'; return; }
-  list.innerHTML = m.map(a => '<div class="match" data-a="' + a + '">' + a + payLabel(a) + '</div>').join('') +
+  list.innerHTML = m.map(a => '<div class="match" data-a="' + esc(a) + '">' + esc(a) + payLabel(a) + '</div>').join('') +
     '<div class="match-count">' + m.length + ' assets' + (only90 ? ' — 90%+ payout only' : '') + ' — scroll or type to filter</div>';
   list.style.display = 'block';
 }
@@ -2167,12 +2194,13 @@ renderFavs();
 setUpdated();
 $('clock').textContent = dhakaNow().time + ' Dhaka';
 $('sigAsset').value = cur.asset; $('sigDate').value = cur.date;
-$('cmpSelect').innerHTML = ASSETS.map(a => '<option value="' + a + '">' + a + '</option>').join('');
+$('cmpSelect').innerHTML = ASSETS.map(a => '<option value="' + esc(a) + '">' + esc(a) + '</option>').join('');
 loadPayouts();
 loadBotStatus();
 loadTicker();
 pollLiveTick();
-setInterval(pollLiveTick, 1000);
+setInterval(pollLiveTick, 250);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)pollLiveTick();});
 setInterval(loadBotStatus, 60000);
 setInterval(loadTicker, 60000);
 // Reopen the last-viewed asset (no ?asset= in the URL): the server
@@ -2362,6 +2390,7 @@ def _viewer_password():
 
 
 class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
     def log_message(self, *a):  # keep the console quiet
         pass
 
@@ -2388,7 +2417,7 @@ class Handler(BaseHTTPRequestHandler):
             pass  # client went away — the request is already answered
 
     def _send_json(self, obj, code=200):
-        self._send(json.dumps(obj), "application/json", code)
+        self._send(json.dumps(obj, allow_nan=False), "application/json", code, extra={"Cache-Control":"no-store"})
 
     def _authorized(self):
         """True when no VIEWER_PASSWORD is set, or the request carries
@@ -2476,6 +2505,9 @@ class Handler(BaseHTTPRequestHandler):
             except (TypeError, ValueError):
                 return default
 
+        if path == "/healthz": return self._send_json({"ok": True})
+        if path not in ("/","/api/live_tick","/api/payouts","/api/bot_status","/api/ticker","/api/best_times","/api/signals","/api/assets","/api/candles"):
+            return self._send_json({"error":"unknown endpoint"},code=404) if path.startswith("/api/") else self._send("<h2>Not found</h2>",code=404)
         # API endpoints that need no asset list first.
         if path == "/api/live_tick":
             asset = normalize_asset((q.get("asset") or [""])[0] or "")
@@ -2490,6 +2522,7 @@ class Handler(BaseHTTPRequestHandler):
                 {"ticker": _cached("ticker", 30, STORE.ticker)})
         if path == "/api/best_times":
             asset = normalize_asset((q.get("asset") or [""])[0] or "")
+            if not asset: return self._send_json({"error":"asset required"},code=400)
             days = _int("days", 5, 1, 10)
             ref = (q.get("date") or [""])[0] or today_dhaka_str()
             try:
@@ -2499,6 +2532,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send_json(STORE_HEAVY.best_times(asset, days, ref))
         if path == "/api/signals":
             asset = normalize_asset((q.get("asset") or [""])[0] or "")
+            if not asset: return self._send_json({"error":"asset required"},code=400)
             date_str = (q.get("date") or [""])[0] or today_dhaka_str()
             try:
                 datetime.strptime(date_str, "%Y-%m-%d")

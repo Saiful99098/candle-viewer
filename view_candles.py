@@ -95,6 +95,8 @@ def _is_conn_error(exc):
     """True for a dead/broken DB connection (InterfaceError /
     OperationalError) — the only errors worth reconnecting for. A
     missing table or bad SQL is a real error, not a dead connection."""
+    if getattr(exc, "pgcode", None) == "57014":  # statement timeout: conn is fine
+        return False
     return bool(_CONN_ERRORS) and isinstance(exc, _CONN_ERRORS)
 
 
@@ -552,8 +554,8 @@ class Store:
                 "SELECT p.asset, p.payout_1m, "
                 "(SELECT c.close FROM candles c WHERE c.asset = p.asset "
                 "ORDER BY c.ts DESC LIMIT 1) "
-                "FROM payouts p WHERE p.is_open "
-                f"ORDER BY p.payout_1m DESC NULLS LAST LIMIT {int(limit)}")
+                "FROM payouts p "
+                f"ORDER BY p.is_open DESC, p.payout_1m DESC NULLS LAST LIMIT {int(limit)}")
             return [{"asset": a,
                      "payout": float(p) if p is not None else None,
                      "price": float(c) if c is not None else None}
@@ -660,7 +662,14 @@ class Store:
         total = None
         try:
             cur = self.conn.cursor()
-            cur.execute("SELECT COUNT(*) FROM candles")
+            if self.demo:
+                cur.execute("SELECT COUNT(*) FROM candles")
+            else:
+                # Exact COUNT(*) over millions of rows exceeds the 8s
+                # statement timeout and blocks every live endpoint
+                # behind the store lock; reltuples is instant.
+                cur.execute("SELECT reltuples::bigint FROM pg_class "
+                            "WHERE relname = 'candles'")
             total = cur.fetchone()[0]
             start, _ = dhaka_date_range_utc(today)
             fmt = "%Y-%m-%d %H:%M:%S"
@@ -1655,7 +1664,7 @@ async function loadAsset(asset, date, keepView, _retried){
     return;
   }
   if (myToken !== loadToken) return;
-  { the 10s auto-refresh calls
+  { // the 10s auto-refresh calls
     // loadAsset for the SAME asset/date — it used to reset view to
     // null every time, so the chart zoomed out whenever a new candle
     // arrived. Now a refresh (keepView) keeps the zoom; only a real

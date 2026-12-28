@@ -959,21 +959,26 @@ body{margin:0;color:var(--text);font-family:system-ui,-apple-system,'Segoe UI',s
 .auto-pill{padding:4px 10px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:1px}
 .auto-pill.on{background:rgba(34,197,94,.18);color:#4ade80}
 .auto-pill.off{background:rgba(255,255,255,.08);color:var(--muted)}
-.controls{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.controls{display:flex;gap:10px;flex-wrap:wrap;align-items:center;position:relative;z-index:60}
 .search{position:relative;flex:1;min-width:220px}
 .search input,.controls input[type=date],.sig-form input,.sig-form select{width:100%;background:#17171b;border:1px solid var(--border);
   color:var(--text);border-radius:10px;padding:11px 12px;font-size:15px;outline:none}
 .search input:focus,.controls input[type=date]:focus,.sig-form input:focus,.sig-form select:focus{border-color:var(--cyan)}
-.asset-list{position:absolute;top:calc(100% + 6px);left:0;right:0;z-index:20;display:none;
-  background:var(--panel2);border:1px solid var(--border);border-radius:10px;overflow:hidden;
-  max-height:320px;overflow-y:auto;box-shadow:0 12px 30px rgba(0,0,0,.5)}
+.asset-list{position:absolute;top:calc(100% + 6px);left:0;right:0;z-index:100;display:none;
+  background:#17171b;border:1px solid rgba(16,185,129,.35);border-radius:10px;
+  max-height:320px;overflow-y:auto;overscroll-behavior:contain;
+  box-shadow:0 18px 44px rgba(0,0,0,.75);scrollbar-width:thin;scrollbar-color:#2e4a3e #17171b}
+.asset-list::-webkit-scrollbar{width:8px}
+.asset-list::-webkit-scrollbar-track{background:#17171b;border-radius:10px}
+.asset-list::-webkit-scrollbar-thumb{background:#2e4a3e;border-radius:99px;border:2px solid #17171b}
+.asset-list::-webkit-scrollbar-thumb:hover{background:#10b981}
 .match{padding:10px 12px;cursor:pointer;font-family:ui-monospace,Menlo,monospace;font-size:14px}
 .match:hover{background:rgba(16,185,129,.18)}
 .match.empty{color:var(--muted);cursor:default}
 .match .pay{float:right;color:#4ade80;font-weight:700}
 .match .pay.closed{color:var(--muted)}
 .match-count{padding:8px 12px;color:var(--muted);font-size:12px;border-top:1px solid var(--border);
-  position:sticky;bottom:0;background:var(--panel2)}
+  position:sticky;bottom:0;background:#17171b}
 /* Premium glass buttons (owner, 2026-12-01): EVERY button is frosted
    glass — translucent white, blur, thin light border, soft shadow.
    Hover brightens + emerald border. The active timeframe keeps its
@@ -991,7 +996,7 @@ body{margin:0;color:var(--text);font-family:system-ui,-apple-system,'Segoe UI',s
 .btn.ghost.active{background:linear-gradient(135deg,var(--violet),var(--cyan));border-color:transparent;color:#fff}
 .auto-toggle{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:13px;cursor:pointer;white-space:nowrap}
 .auto-toggle input{accent-color:var(--violet);width:16px;height:16px}
-.chips{display:flex;gap:8px;flex-wrap:wrap;margin:0 2px 12px;align-items:center;color:var(--muted);font-size:13px}
+.chips{position:relative;z-index:0;display:flex;gap:8px;flex-wrap:wrap;margin:0 2px 12px;align-items:center;color:var(--muted);font-size:13px}
 .chip{background:rgba(255,255,255,.07);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
   border:1px solid rgba(255,255,255,.14);color:var(--text);border-radius:999px;
   padding:6px 12px;font-size:13px;cursor:pointer;font-family:ui-monospace,Menlo,monospace;
@@ -1105,7 +1110,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:18px;line-
 .tick-item b{color:#fff}
 .tick-item .pay{color:#4ade80;font-weight:700}
 .tick-item .pr{color:var(--muted)}
-.fav-row{display:flex;gap:8px;flex-wrap:wrap;margin:0 2px 12px;align-items:center;color:var(--muted);font-size:13px}
+.fav-row{position:relative;z-index:0;display:flex;gap:8px;flex-wrap:wrap;margin:0 2px 12px;align-items:center;color:var(--muted);font-size:13px}
 .fav-row:empty{display:none}
 .fav-chip{background:rgba(16,185,129,.12);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
   border:1px solid rgba(16,185,129,.4);color:#a7f3d0;border-radius:999px;padding:6px 12px;font-size:13px;cursor:pointer;

@@ -155,11 +155,11 @@ class H(BaseHTTPRequestHandler):
                     c.execute("INSERT INTO users(username,pw,premium_until,created) VALUES(?,?,NULL,?)",
                               (u,hash_pw(pw),datetime.now(DHAKA).isoformat())); c.commit()
             except sqlite3.IntegrityError: return self.send_json({"error":"username_taken"},409)
-            return self.send_json({"token":make_token(u),"username":u,"premium":False})
+            return self.send_json({"token":make_token(u),"username":u,"premium":False,"message":"account_created"},201)
         if p.path=="/api/auth/login":
             u=str(b.get("username","")).strip().lower(); row=user_row(u)
             if not row or not verify_pw(str(b.get("password","")),row["pw"]):
-                return self.send_json({"error":"wrong_login"},401)
+                return self.send_json({"error":"wrong_login","message":"Wrong username or password"},401)
             return self.send_json({"token":make_token(u),"username":u,"premium":is_premium(row)})
         if p.path=="/api/admin/grant":
             if not ADMIN or self.headers.get("X-Admin-Password")!=ADMIN:

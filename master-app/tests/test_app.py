@@ -31,10 +31,16 @@ def req(p,m='GET',b=None,h=None):
     except urllib.error.HTTPError as e: return e.code,json.loads(e.read())
 assert req('/health')[1]['ok']
 code,reg=req('/api/auth/register','POST',{"username":"saiful","password":"secret1"})
-assert code==200,reg
+assert code==201 and reg['message']=='account_created',reg
 tok={'Authorization':'Bearer '+reg['token']}
 assert req('/api/me',h=tok)[1]['premium'] is False
 assert req('/api/auth/login','POST',{"username":"saiful","password":"wrong"})[0]==401
+code,log=req('/api/auth/login','POST',{"username":" Saiful ","password":"secret1"})
+assert code==200 and log['token'],log
+assert req('/api/auth/register','POST',{"username":"saiful","password":"secret1"})[0]==409
+html=open(os.path.join(os.path.dirname(__file__),'..','static','index.html')).read()
+for x in ['Account Created Successfully','Go to Login','showAuth','doRegister','doLogin','Confirm Password','Login Successful']:
+    assert x in html,x
 code,cat=req('/api/cataloger','POST',{"assets":["USDMXN_otc"],"days":7,"winrate":80},tok)
 assert code==200 and 'signals' in cat,cat
 # free limit: 6 more ok (7 total), 8th blocked

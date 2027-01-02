@@ -15,14 +15,48 @@ nav button{padding:10px 4px;font-size:13px}.hide{display:none}canvas{width:100%;
 .sig{display:flex;justify-content:space-between;padding:9px 4px;border-bottom:1px solid rgba(255,255,255,.07);font-family:monospace}
 .call{color:#34d399}.put{color:#fb7185}.pill{color:#34d399;border:1px solid #34d399;border-radius:99px;padding:2px 10px;font-size:12px}
 @media(max-width:640px){nav{grid-template-columns:repeat(3,1fr)}}
+.authwrap{max-width:440px;margin:28px auto;width:100%}
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
+.tabs button{background:rgba(255,255,255,.07);color:#cbd5e1}
+.tabs button.on{background:linear-gradient(135deg,#059669,#10b981);color:#fff}
+.field{position:relative}.field button.eye{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:auto;padding:6px 10px;margin:0;background:transparent;color:#34d399;font-size:13px}
+label{font-size:13px;color:#a7f3d0}.msg{min-height:20px;font-size:14px}.msg.err{color:#fb7185}.msg.ok{color:#34d399}
+button:disabled{opacity:.6;cursor:wait}
+.modal{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(0,0,0,.72);backdrop-filter:blur(8px)}
+.modal.hide{display:none}
+.modalcard{width:100%;max-width:400px;text-align:center;background:rgba(17,24,20,.92);border:1px solid rgba(52,211,153,.45);border-radius:22px;padding:28px 22px;box-shadow:0 24px 70px rgba(0,0,0,.65);animation:pop .25s ease}
+@keyframes pop{from{transform:scale(.92);opacity:0}to{transform:scale(1);opacity:1}}
+.tick{width:72px;height:72px;margin:0 auto 14px;border-radius:50%;display:grid;place-items:center;font-size:38px;color:#fff;background:linear-gradient(135deg,#059669,#34d399);box-shadow:0 0 34px rgba(52,211,153,.45)}
+.tick.bad{background:linear-gradient(135deg,#e11d48,#fb7185);box-shadow:0 0 34px rgba(251,113,133,.4)}
+.modalcard h2{margin:6px 0}.modalcard p{color:#cbd5e1;line-height:1.55}
+
 </style></head><body>
 <header><div class="logo">LITTLE <b>MATRIX</b> · BLUE FISH PRIME</div><span id="plan" class="pill">FREE</span></header>
 <main>
-<section id="auth" class="glass"><h2>Login</h2>
-<input id="u" placeholder="Username" autocomplete="username">
-<input id="pw" type="password" placeholder="Password" autocomplete="current-password">
-<button onclick="auth('login')">Login</button>
-<button class="ghost" onclick="auth('register')">Create account</button><p id="authmsg"></p></section>
+<section id="auth" class="glass authwrap">
+<div class="tabs"><button id="tabLogin" class="on" onclick="showAuth('login')">Login</button>
+<button id="tabReg" onclick="showAuth('register')">Create Account</button></div>
+
+<form id="loginForm" onsubmit="return doLogin(event)"><h2>Welcome Back</h2>
+<label>Username</label><input id="u" placeholder="Enter username" autocomplete="username" required>
+<label>Password</label><div class="field"><input id="pw" type="password" placeholder="Enter password" autocomplete="current-password" required>
+<button type="button" class="eye" onclick="togglePw('pw',this)">Show</button></div>
+<button id="loginBtn" type="submit">Login</button>
+<p>New here? <a href="#" onclick="showAuth('register');return false" style="color:#34d399">Create account</a></p></form>
+
+<form id="regForm" class="hide" onsubmit="return doRegister(event)"><h2>Create Account</h2>
+<label>Username</label><input id="ru" placeholder="Choose username (3+ characters)" autocomplete="username" required>
+<label>Password</label><div class="field"><input id="rpw" type="password" placeholder="Create password (6+ characters)" autocomplete="new-password" required>
+<button type="button" class="eye" onclick="togglePw('rpw',this)">Show</button></div>
+<label>Confirm Password</label><input id="rpw2" type="password" placeholder="Repeat password" autocomplete="new-password" required>
+<button id="regBtn" type="submit">Create Account</button>
+<p>Already have an account? <a href="#" onclick="showAuth('login');return false" style="color:#34d399">Login</a></p></form>
+<p id="authmsg" class="msg"></p></section>
+
+<div id="popup" class="modal hide" role="dialog" aria-modal="true"><div class="modalcard">
+<div id="popIcon" class="tick">✓</div><h2 id="popTitle">Account Created</h2>
+<p id="popText"></p><button id="popBtn" onclick="closePopup()">Go to Login</button>
+</div></div>
 
 <div id="app" class="hide">
 <nav><button onclick="show('dash')">Dashboard</button><button onclick="show('cat')">Cataloger</button>
@@ -54,8 +88,45 @@ let token=localStorage.getItem('bf_token')||'';
 const H=()=>({'Content-Type':'application/json',Authorization:'Bearer '+token});
 async function api(p,m='GET',b){const r=await fetch(p,{method:m,headers:H(),body:b?JSON.stringify(b):undefined});
  const d=await r.json();if(!r.ok)throw new Error(d.message||d.error||r.status);return d}
-async function auth(kind){try{const d=await api('/api/auth/'+kind,'POST',{username:u.value,password:pw.value});
- token=d.token;localStorage.setItem('bf_token',token);enter()}catch(e){authmsg.textContent=e.message}}
+let popAction=null;
+function showAuth(which){const login=which==='login';
+ loginForm.classList.toggle('hide',!login);regForm.classList.toggle('hide',login);
+ tabLogin.classList.toggle('on',login);tabReg.classList.toggle('on',!login);
+ authmsg.textContent='';authmsg.className='msg';
+ setTimeout(()=>document.getElementById(login?'u':'ru').focus(),50)}
+function togglePw(id,btn){const f=document.getElementById(id);
+ f.type=f.type==='password'?'text':'password';btn.textContent=f.type==='password'?'Show':'Hide'}
+function friendly(e){const m=String(e.message||e);
+ return {'wrong_login':'Wrong username or password. Please try again.',
+ 'username_taken':'This username is already taken. Try another username.',
+ 'username 3+, password 6+':'Username must be 3+ characters and password 6+ characters.',
+ 'login_required':'Please login first.'}[m]||m}
+function setMsg(t,ok){authmsg.textContent=t;authmsg.className='msg '+(ok?'ok':'err')}
+function showPopup(title,text,btn,action,bad){popTitle.textContent=title;popText.textContent=text;
+ popBtn.textContent=btn;popIcon.textContent=bad?'!':'✓';popIcon.className='tick'+(bad?' bad':'');
+ popAction=action;popup.classList.remove('hide');popBtn.focus()}
+function closePopup(){popup.classList.add('hide');if(popAction)popAction();popAction=null}
+async function doRegister(ev){ev.preventDefault();
+ const username=ru.value.trim(),password=rpw.value;
+ if(username.length<3)return setMsg('Username must be at least 3 characters.'),false;
+ if(password.length<6)return setMsg('Password must be at least 6 characters.'),false;
+ if(password!==rpw2.value)return setMsg('Passwords do not match.'),false;
+ regBtn.disabled=true;regBtn.textContent='Creating account…';setMsg('',true);
+ try{const d=await api('/api/auth/register','POST',{username,password});
+  rpw.value=rpw2.value='';
+  showPopup('Account Created Successfully',
+   'Welcome, '+(d.username||username)+'! Your account is ready. Please login to continue.',
+   'Go to Login',()=>{showAuth('login');u.value=d.username||username;pw.value='';pw.focus();
+    setMsg('Account created. Now login with your password.',true)});
+ }catch(e){setMsg(friendly(e));showPopup('Could Not Create Account',friendly(e),'Try Again',null,true)}
+ regBtn.disabled=false;regBtn.textContent='Create Account';return false}
+async function doLogin(ev){ev.preventDefault();
+ loginBtn.disabled=true;loginBtn.textContent='Logging in…';setMsg('',true);
+ try{const d=await api('/api/auth/login','POST',{username:u.value.trim(),password:pw.value});
+  token=d.token;localStorage.setItem('bf_token',token);
+  showPopup('Login Successful','Welcome back, '+d.username+'!','Open Dashboard',()=>enter());
+ }catch(e){setMsg(friendly(e));showPopup('Login Failed',friendly(e),'Try Again',()=>pw.focus(),true)}
+ loginBtn.disabled=false;loginBtn.textContent='Login';return false}
 async function enter(){if(!token)return;try{const me=await api('/api/me');
  plan.textContent=me.premium?'PREMIUM':'FREE';auth.classList.add('hide');app.classList.remove('hide');
  const a=await api('/api/assets');asset.innerHTML=(a.assets||[]).map(x=>`<option>${x}</option>`).join('');

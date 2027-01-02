@@ -185,6 +185,15 @@ class LicenseStore:
                     cur = self._run(conn, "PRAGMA table_info(api_licenses)")
                     existing = {r[1] for r in cur.fetchall()}
                     cur.close()
+                cur = self._run(
+                    conn,
+                    """CREATE TABLE IF NOT EXISTS api_license_usage_daily (
+                        license_id INTEGER NOT NULL,
+                        day TEXT NOT NULL,
+                        requests INTEGER NOT NULL DEFAULT 0,
+                        PRIMARY KEY (license_id, day)
+                    )""")
+                cur.close()
                 for col, ddl in (
                         ("key_type",
                          "TEXT NOT NULL DEFAULT 'public'"),
@@ -405,7 +414,57 @@ class LicenseStore:
              row["id"]))
         row["requests_today"] = int(row["requests_today"]) + 1
         row["total_requests"] = int(row["total_requests"]) + 1
+        # Daily history for the admin usage graph (Dhaka day).
+        with self._lock:
+            changed = self._exec(
+                f"UPDATE api_license_usage_daily "
+                f"SET requests=requests+1 WHERE license_id={ph} AND day={ph}",
+                (row["id"], today))
+            if not changed:
+                self._exec(
+                    f"INSERT INTO api_license_usage_daily "
+                    f"(license_id, day, requests) VALUES ({ph},{ph},1)",
+                    (row["id"], today))
         return row, None
+
+    def usage_series(self, days=14):
+        """Requests per Dhaka day for the last `days` days (graph)."""
+        days = max(1, min(60, int(days)))
+        today = datetime.now(DHAKA).date()
+        start = today - timedelta(days=days - 1)
+        rows = self._rows(
+            f"SELECT day, SUM(requests) AS requests "
+            f"FROM api_license_usage_daily WHERE day>={self._ph} "
+            f"GROUP BY day", (start.isoformat(),))
+        by_day = {r["day"]: int(r["requests"] or 0) for r in rows}
+        # Today may predate the history table; fall back to the
+        # persisted per-key counter so the graph is never blank today.
+        if by_day.get(today.isoformat(), 0) == 0:
+            by_day[today.isoformat()] = self.stats()["requests_today"]
+        return [{"day": (start + timedelta(days=i)).isoformat(),
+                 "label": (start + timedelta(days=i)).strftime("%d %b"),
+                 "requests": by_day.get(
+                     (start + timedelta(days=i)).isoformat(), 0)}
+                for i in range(days)]
+
+    def expiry_alerts(self, within_days=7):
+        """Non-revoked keys expired or expiring soon, soonest first."""
+        now = _now()
+        alerts = []
+        for row in self.list_keys():
+            if row.get("revoked"):
+                continue
+            expires = _parse_iso(row.get("expires_at"))
+            if not expires or expires - now > timedelta(days=within_days):
+                continue
+            alerts.append({
+                "id": row["id"], "buyer": row["buyer"],
+                "key": row["key_prefix"] + "••••••••",
+                "status": self.status_of(row, now),
+                "days_left": (expires - now).days,
+                "expiry": expires.astimezone(DHAKA).strftime("%d %b %Y"),
+            })
+        return sorted(alerts, key=lambda a: a["days_left"])
 
     def stats(self):
         rows = self.list_keys()
@@ -480,6 +539,7 @@ def public_row(row):
         "last_used_at": row.get("last_used_at"),
         "key_type": normalize_key_type(row.get("key_type")),
         "bound_ip": str(row.get("bound_ip") or ""),
+        "days_left": (expires - _now()).days if expires else None,
     }
 
 
@@ -603,6 +663,57 @@ padding:16px 18px;margin-bottom:20px;word-break:break-all}
 border-top:1px solid var(--border)}
 .admin-box h2{margin:0 0 6px;font-size:20px}
 .err{color:#fb7185;margin:0 0 14px}
+.btn{transition:background .18s,border-color .18s,transform .18s,filter .18s}
+.btn:hover{transform:translateY(-1px)}.btn:active{transform:none}
+.card{transition:border-color .2s,transform .2s}
+.card:hover{border-color:rgba(16,185,129,.4);transform:translateY(-2px)}
+::selection{background:rgba(16,185,129,.45)}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:#2e4a3e;border-radius:99px;
+border:2px solid #0a0a0c}::-webkit-scrollbar-track{background:#0a0a0c}
+.alert-panel{border-color:rgba(245,158,11,.5);
+background:linear-gradient(rgba(245,158,11,.10),rgba(255,255,255,.02))}
+.alert-row{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;
+padding:10px 0;border-bottom:1px solid rgba(255,255,255,.07)}
+.alert-row:last-child{border-bottom:0}
+.graph{display:flex;align-items:flex-end;gap:6px;height:170px;
+padding-top:18px}
+.bar-col{flex:1;display:flex;flex-direction:column;align-items:center;
+justify-content:flex-end;height:100%;min-width:0}
+.bar-val{font-size:11px;color:#6ee7b7;font-weight:700;margin-bottom:5px;
+font-variant-numeric:tabular-nums}
+.bar{width:100%;max-width:42px;border-radius:7px 7px 3px 3px;min-height:3px;
+background:linear-gradient(180deg,#34d399,#059669);
+box-shadow:0 0 14px rgba(16,185,129,.35);transition:height .5s ease}
+.bar.today{background:linear-gradient(180deg,#a7f3d0,#10b981)}
+.bar-lab{font-size:10px;color:var(--muted);margin-top:7px;white-space:nowrap;
+transform:rotate(-38deg);transform-origin:top left;height:22px}
+.key-cell{display:flex;align-items:center;gap:8px;white-space:nowrap}
+.key-cell code{color:#a7f3d0}
+.copy-btn{padding:5px 10px;font-size:12px}
+.used-bar{height:6px;border-radius:99px;background:#26262c;overflow:hidden;
+margin-top:6px;min-width:90px}
+.used-bar span{display:block;height:100%;
+background:linear-gradient(90deg,#10b981,#34d399)}
+.used-bar.hot span{background:linear-gradient(90deg,#f59e0b,#f43f5e)}
+.expiry-soon{color:#fbbf24;font-weight:700}
+.actions{gap:7px;min-width:330px}
+.actions form{flex-wrap:nowrap;background:rgba(255,255,255,.035);
+border:1px solid rgba(255,255,255,.07);border-radius:11px;padding:7px}
+.actions form .btn{white-space:nowrap;flex:0 0 auto}
+.actions input{width:66px;flex:0 0 66px}
+.actions select{flex:1;min-width:0}
+.actions .lab{flex:0 0 auto}
+.actions .row-main{display:flex;gap:7px}
+.actions .row-main form{flex:1}
+.actions .row-main form:last-child{flex:0 0 auto}
+.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,80px);
+background:rgba(16,185,129,.92);color:#fff;font-weight:700;
+padding:12px 22px;border-radius:999px;z-index:99;opacity:0;
+transition:transform .3s,opacity .3s;box-shadow:0 12px 34px rgba(0,0,0,.5)}
+.toast.show{transform:translate(-50%,0);opacity:1}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;
+animation:none!important;scroll-behavior:auto!important}}
 @media(max-width:900px){.side{display:none}
 .cards{grid-template-columns:1fr 1fr}form.create{grid-template-columns:1fr}
 main{padding:22px 16px}h1{font-size:28px}table{font-size:13px}}
@@ -677,14 +788,14 @@ def admin_html(store, csrf, new_key=None):
                f'{html.escape(p["bound_ip"]) if p["bound_ip"] else "IP not bound yet"}'
                f'</span>' if is_private else ""))
         actions = (
-            f'<div class="actions">'
+            f'<div class="actions"><div class="row-main">'
             f'<form method="post" action="/admin/keys/{p["id"]}/renew">'
             f'<input type="hidden" name="csrf" value="{csrf}">'
             f'<span class="lab">DAYS</span>'
             f'<input name="days" type="number" value="30" min="1" '
             f'aria-label="Renew days">'
             f'<button class="btn small primary" type="submit">Renew</button>'
-            f'</form>{toggle}'
+            f'</form>{toggle}</div>'
             f'<form method="post" action="/admin/keys/{p["id"]}/limits">'
             f'<input type="hidden" name="csrf" value="{csrf}">'
             f'<span class="lab">REQ/MIN</span>'
@@ -712,12 +823,31 @@ def admin_html(store, csrf, new_key=None):
                f'<button class="btn small danger" type="submit">'
                f'Reset IP</button></form>' if is_private else "")
             + f'</div>')
+        used_pct = min(100, round(
+            100 * p["requests_today"] / max(1, p["daily_limit"])))
+        days_left = p.get("days_left")
+        if p["status"] == "Expired":
+            expiry_cell = f'{p["expiry"]}<br><span class="expiry-soon">expired</span>'
+        elif days_left is not None and days_left <= 7:
+            expiry_cell = (f'{p["expiry"]}<br><span class="expiry-soon">'
+                           f'{max(0, days_left)}d left</span>')
+        elif days_left is not None:
+            expiry_cell = (f'{p["expiry"]}<br><span style="color:var(--muted);'
+                           f'font-size:12px">{days_left}d left</span>')
+        else:
+            expiry_cell = p["expiry"]
         rows_html.append(
-            f'<tr><td>{html.escape(str(p["buyer"]))}</td>'
-            f'<td>{html.escape(p["key"])}</td>'
+            f'<tr><td><b>{html.escape(str(p["buyer"]))}</b></td>'
+            f'<td><span class="key-cell"><code>{html.escape(p["key"])}</code>'
+            f'<button class="btn small copy-btn" type="button" '
+            f'data-copy="{html.escape(p["key"], quote=True)}" '
+            f'title="Copy key ID (full key is shown only once at creation)">'
+            f'Copy</button></span></td>'
             f'<td>{type_cell}</td>'
-            f'<td>{p["plan_days"]} Days</td><td>{p["expiry"]}</td>'
-            f'<td>{p["requests_today"]:,}/{p["daily_limit"]:,}</td>'
+            f'<td>{p["plan_days"]} Days</td><td>{expiry_cell}</td>'
+            f'<td>{p["requests_today"]:,}/{p["daily_limit"]:,}'
+            f'<div class="used-bar{" hot" if used_pct >= 80 else ""}">'
+            f'<span style="width:{used_pct}%"></span></div></td>'
             f'<td><span class="pill {p["status"]}">● {p["status"]}</span></td>'
             f'<td>{actions}</td></tr>')
     warn = "" if storage_is_persistent() else (
@@ -732,8 +862,34 @@ def admin_html(store, csrf, new_key=None):
             f'it will not be shown again:</b><br><br>'
             f'<code id="newKey">{html.escape(new_key)}</code><br><br>'
             f'<button class="btn small primary" type="button" id="copyKey" '
-            f'data-key="{html.escape(new_key, quote=True)}">Copy Key</button>'
+            f'data-copy="{html.escape(new_key, quote=True)}">Copy Key</button>'
             f'</div>')
+    series = store.usage_series(14)
+    peak = max([d["requests"] for d in series] + [1])
+    graph = "".join(
+        f'<div class="bar-col" title="{d["day"]}: {d["requests"]:,} requests">'
+        f'<div class="bar-val">{d["requests"]:,}</div>'
+        f'<div class="bar{" today" if i == len(series) - 1 else ""}" '
+        f'style="height:{max(2, round(118 * d["requests"] / peak))}px"></div>'
+        f'<div class="bar-lab">{d["label"]}</div></div>'
+        for i, d in enumerate(series))
+    alerts = store.expiry_alerts(7)
+    alert_panel = ""
+    if alerts:
+        alert_rows = "".join(
+            f'<div class="alert-row"><span><b>{html.escape(str(a["buyer"]))}</b>'
+            f' &nbsp;<code>{html.escape(a["key"])}</code></span>'
+            f'<span class="pill {a["status"]}">● {a["status"]}</span>'
+            f'<span>{"expired " + a["expiry"] if a["status"] == "Expired" else a["expiry"] + " · " + str(max(0, a["days_left"])) + "d left"}'
+            f'</span><a class="btn small primary" href="#keys">Renew</a></div>'
+            for a in alerts)
+        alert_panel = (
+            f'<div class="panel alert-panel" id="alerts">'
+            f'<h2 style="margin-top:0">Expiry Alert '
+            f'<span class="pill Expiring">{len(alerts)}</span></h2>'
+            f'<p class="sub" style="margin-top:0">These keys expire within '
+            f'7 days or already expired — renew before buyers lose access.</p>'
+            f'{alert_rows}</div>')
     body_rows = "".join(rows_html) or (
         '<tr><td colspan="8" style="color:var(--muted)">No keys yet. '
         'Create the first buyer key above.</td></tr>')
@@ -744,6 +900,8 @@ def admin_html(store, csrf, new_key=None):
 <a class="nav on" href="#keys">API Keys</a>
 <a class="nav" href="#create">Create Key</a>
 <a class="nav" href="#usage">Usage</a>
+<a class="nav" href="#graph">Usage Graph</a>
+<a class="nav" href="#alerts">Expiry Alert</a>
 <a class="nav" href="#secure">Secure Access</a>
 <a class="nav" href="/login">Login Page</a>
 <a class="nav" href="/admin/logout">Logout</a>
@@ -770,6 +928,11 @@ def admin_html(store, csrf, new_key=None):
 <div class="card"><div class="lab">Blocked Keys</div>
 <div class="num">{stats['revoked']}</div><div class="hint">revoked</div></div>
 </div>
+{alert_panel}
+<div class="panel" id="graph"><div class="top">
+<h2 style="margin:0">Usage Graph</h2>
+<span style="color:var(--muted)">Last 14 days · requests per day (Dhaka)</span></div>
+<div class="graph">{graph}</div></div>
 <div class="panel" id="create"><h2 style="margin-top:0">Create Key</h2>
 <form class="create" method="post" action="/admin/keys">
 <input type="hidden" name="csrf" value="{csrf}">
@@ -830,17 +993,38 @@ Check a key: <code>GET /api/license/me</code></p></div>
       }}, 350);
     }});
   }});
-  var copy = document.getElementById('copyKey');
-  if (copy) copy.addEventListener('click', function () {{
-    var key = copy.getAttribute('data-key') || '';
-    function done() {{ copy.textContent = 'Copied'; }}
-    if (navigator.clipboard && navigator.clipboard.writeText) {{
-      navigator.clipboard.writeText(key).then(done, function () {{
-        window.prompt('Copy this API key:', key);
-      }});
-    }} else {{
-      window.prompt('Copy this API key:', key);
-    }}
+  var toast = document.createElement('div');
+  toast.className = 'toast'; toast.textContent = 'Copied';
+  document.body.appendChild(toast);
+  var toastTimer = null;
+  function showToast(msg) {{
+    toast.textContent = msg; toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () {{
+      toast.classList.remove('show');
+    }}, 1800);
+  }}
+  document.querySelectorAll('[data-copy]').forEach(function (btn) {{
+    btn.addEventListener('click', function () {{
+      var text = btn.getAttribute('data-copy') || '';
+      var old = btn.textContent;
+      function done() {{
+        btn.textContent = 'Copied'; showToast('Copied to clipboard');
+        setTimeout(function () {{ btn.textContent = old; }}, 1800);
+      }}
+      if (navigator.clipboard && navigator.clipboard.writeText) {{
+        navigator.clipboard.writeText(text).then(done, function () {{
+          window.prompt('Copy:', text);
+        }});
+      }} else {{
+        var ta = document.createElement('textarea');
+        ta.value = text; document.body.appendChild(ta);
+        ta.select();
+        try {{ document.execCommand('copy'); done(); }}
+        catch (e) {{ window.prompt('Copy:', text); }}
+        ta.remove();
+      }}
+    }});
   }});
 }})();
 </script>"""

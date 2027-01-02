@@ -239,6 +239,42 @@ class LicenseStoreTest(unittest.TestCase):
         finally:
             del os.environ["LICENSE_ADMIN_PASSWORD"]
 
+    def test_usage_graph_expiry_alert_copy_and_tidy_actions(self):
+        raw, row = self.store.create_key("Soon Buyer", days=3)
+        raw2, row2 = self.store.create_key("Safe Buyer", days=90)
+        for _ in range(3):
+            self.assertIsNone(self.store.authenticate(raw)[1])
+        series = self.store.usage_series(14)
+        self.assertEqual(len(series), 14)
+        self.assertEqual(series[-1]["requests"], 3)
+        alerts = self.store.expiry_alerts(7)
+        self.assertEqual([a["buyer"] for a in alerts], ["Soon Buyer"])
+        page = lic.admin_html(self.store, "csrf-test", new_key=raw2)
+        for marker in ("Usage Graph", "Expiry Alert", "Soon Buyer",
+                       'class="graph"', 'class="bar today"',
+                       'data-copy="' + raw2 + '"', "Copy Key",
+                       'class="key-cell"', 'class="used-bar',
+                       'class="row-main"', "d left", "toast"):
+            self.assertIn(marker, page)
+        # Expired keys alert too; revoked keys do not.
+        past = lic._iso(lic._now() - timedelta(days=1))
+        self.store._exec(
+            "UPDATE api_licenses SET expires_at=? WHERE id=?",
+            (past, row2["id"]))
+        self.assertEqual(
+            {a["buyer"] for a in self.store.expiry_alerts(7)},
+            {"Soon Buyer", "Safe Buyer"})
+        self.store.set_revoked(row2["id"], True)
+        self.assertEqual(
+            [a["buyer"] for a in self.store.expiry_alerts(7)],
+            ["Soon Buyer"])
+
+    def test_viewer_premium_polish_css(self):
+        import view_candles as vc
+        for marker in ("premium polish", "prefers-reduced-motion",
+                       "focus-visible", ".stat:hover"):
+            self.assertIn(marker, vc.CSS)
+
 
 if __name__ == "__main__":
     unittest.main()

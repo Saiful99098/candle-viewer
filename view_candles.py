@@ -1136,7 +1136,30 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:18px;line-
 #hoverInfo:empty{display:none}
 .cd-ring{vertical-align:middle;margin-left:6px}
 .cd-ring .ring-bg{stroke:rgba(255,255,255,.12)}
-.cd-ring .ring-fg{stroke:#34d399;stroke-linecap:round;transform:rotate(-90deg);transform-origin:center}
+ .cd-ring .ring-fg{stroke:#34d399;stroke-linecap:round;transform:rotate(-90deg);transform-origin:center}
+/* --- premium polish (2026-01-02): smoother, tidier, same dark glass --- */
+html{scroll-behavior:smooth}
+::selection{background:rgba(16,185,129,.45)}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:#2e4a3e;border-radius:99px;border:2px solid #0a0a0c}
+::-webkit-scrollbar-track{background:#0a0a0c}
+.card{transition:border-color .2s,box-shadow .2s}
+.card:hover{border-color:rgba(16,185,129,.28)}
+button,.btn,.chip,.tf-btn,.day-btn,.fav-chip{transition:background .18s,border-color .18s,transform .18s,color .18s}
+button:hover,.btn:hover,.chip:hover,.tf-btn:hover{transform:translateY(-1px)}
+button:active,.btn:active{transform:none}
+button:focus-visible,.btn:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+.stat{background:rgba(255,255,255,.045);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 8px 32px rgba(0,0,0,.45);transition:border-color .2s,transform .2s}
+.stat:hover{border-color:rgba(16,185,129,.4);transform:translateY(-2px)}
+.hero{position:sticky;top:8px;z-index:40}
+.controls{position:sticky;top:86px;z-index:39}
+.asset-head{box-shadow:0 8px 32px rgba(0,0,0,.45),0 0 30px rgba(16,185,129,.06)}
+.panel-title{letter-spacing:1.6px}
+input[type=date]{color-scheme:dark}
+@media(max-width:640px){.hero{position:static}.controls{position:relative;top:auto}
+ .hero-right{width:100%;justify-content:space-between}.stats{grid-template-columns:1fr 1fr}
+ .asset-head{top:4px}.wrap{padding:10px 8px 32px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
 """
 
 JS = """

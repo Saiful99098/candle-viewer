@@ -63,6 +63,8 @@ from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+import license_system as lic
+
 try:
     from zoneinfo import ZoneInfo
     DHAKA = ZoneInfo("Asia/Dhaka")
@@ -2451,6 +2453,151 @@ class Handler(BaseHTTPRequestHandler):
         _, given = decoded.split(":", 1)
         return hmac.compare_digest(given, pw)
 
+
+    # -- license system -------------------------------------------------
+    def _cookie(self, name):
+        for part in self.headers.get("Cookie", "").split(";"):
+            part = part.strip()
+            if part.startswith(name + "="):
+                return part[len(name) + 1:]
+        return ""
+
+    def _is_admin(self):
+        return lic.license_enabled() and lic.valid_admin_cookie(
+            self._cookie(lic.ADMIN_COOKIE))
+
+    def _request_api_key(self, parsed):
+        key = (self.headers.get("X-API-Key", "").strip()
+               or self.headers.get("Authorization", "").strip())
+        if key.lower().startswith("bearer "):
+            key = key[7:].strip()
+        if not key:
+            key = (parse_qs(parsed.query).get("api_key") or [""])[0].strip()
+        if not key:
+            key = self._cookie(lic.KEY_COOKIE)
+        return key
+
+    def _license_gate(self, parsed, path):
+        """True = request may proceed. Sends the denial itself."""
+        if not lic.license_enabled():
+            return True
+        if path == "/healthz" or self._is_admin():
+            return True
+        if path.startswith("/api/"):
+            if path == "/api/license/me":
+                return True  # handled in dispatch, reports its own status
+            row, err = lic.get_store().authenticate(
+                self._request_api_key(parsed))
+            if err:
+                code = 429 if "limit" in err["error"] else (
+                    401 if err["error"] in ("api_key_required",
+                                            "invalid_api_key") else 403)
+                self._send_json({"ok": False, **err}, code=code)
+                return False
+            return True
+        if path == "/":
+            row, err = lic.get_store().authenticate(
+                self._request_api_key(parsed), count_request=False)
+            if err:
+                self._send(lic.login_html(), code=401)
+                return False
+        return True
+
+    def _read_body(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(length) if length else b""
+        ctype = self.headers.get("Content-Type", "")
+        if "application/json" in ctype:
+            try:
+                return json.loads(raw.decode() or "{}")
+            except Exception:
+                return {}
+        return {k: v[0] for k, v in parse_qs(raw.decode()).items()}
+
+    def _redirect(self, location, cookie=None):
+        extra = {"Location": location}
+        if cookie:
+            extra["Set-Cookie"] = cookie
+        self._send("", code=303, extra=extra)
+
+    def _admin_dispatch(self, parsed, path):
+        if not lic.license_enabled():
+            return self._send(
+                "<h2>License system is off</h2><p>Set "
+                "LICENSE_ADMIN_PASSWORD in Coolify, then redeploy.</p>",
+                code=503)
+        if path == "/admin/logout":
+            return self._redirect(
+                "/", f"{lic.ADMIN_COOKIE}=; Path=/; Max-Age=0; HttpOnly")
+        if not self._is_admin():
+            return self._send(lic.login_html(), code=401)
+        store = lic.get_store()
+        csrf = lic.csrf_token(self._cookie(lic.ADMIN_COOKIE))
+        return self._send(lic.admin_html(store, csrf))
+
+    def do_POST(self):
+        parsed = urlparse(self.path)
+        path = parsed.path
+        try:
+            if not lic.license_enabled():
+                return self._send_json(
+                    {"ok": False, "error": "license_system_off"}, code=503)
+            body = self._read_body()
+            if path == "/login":
+                row, err = lic.get_store().authenticate(
+                    body.get("api_key", ""), count_request=False)
+                if err:
+                    return self._send(lic.login_html(err["message"]), code=401)
+                return self._redirect(
+                    "/", f"{lic.KEY_COOKIE}={body.get('api_key','').strip()}; "
+                         "Path=/; Max-Age=2592000; HttpOnly; SameSite=Lax")
+            if path == "/admin/login":
+                given = str(body.get("password", ""))
+                if not hmac.compare_digest(given, lic.admin_password()):
+                    return self._send(lic.login_html("Wrong admin password."),
+                                      code=401)
+                return self._redirect(
+                    "/admin",
+                    f"{lic.ADMIN_COOKIE}={lic.make_admin_cookie()}; Path=/; "
+                    f"Max-Age={lic.ADMIN_SESSION_SECONDS}; HttpOnly; "
+                    "SameSite=Lax")
+            if path.startswith("/admin/"):
+                if not self._is_admin():
+                    return self._send_json({"ok": False, "error": "admin_login_required"}, code=401)
+                csrf = lic.csrf_token(self._cookie(lic.ADMIN_COOKIE))
+                if not hmac.compare_digest(str(body.get("csrf", "")), csrf):
+                    return self._send_json({"ok": False, "error": "bad_csrf"}, code=403)
+                store = lic.get_store()
+                if path == "/admin/keys":
+                    raw, row = store.create_key(
+                        body.get("buyer", ""), int(body.get("days") or 30),
+                        int(body.get("rate_per_min") or 60),
+                        int(body.get("daily_limit") or 10000))
+                    # Show once, in this response only — never in a URL,
+                    # never stored, never logged.
+                    return self._send(lic.admin_html(store, csrf, new_key=raw))
+                parts = path.strip("/").split("/")
+                if len(parts) == 4 and parts[1] == "keys":
+                    key_id, action = int(parts[2]), parts[3]
+                    if action == "renew":
+                        row = store.renew(key_id, int(body.get("days") or 30))
+                    elif action == "revoke":
+                        row = store.set_revoked(key_id, True)
+                    elif action == "reactivate":
+                        row = store.set_revoked(key_id, False)
+                    elif action == "limits":
+                        row = store.set_limits(
+                            key_id, int(body.get("rate_per_min") or 60),
+                            int(body.get("daily_limit") or 10000))
+                    else:
+                        return self._send_json({"ok": False, "error": "unknown_action"}, code=404)
+                    if not row:
+                        return self._send_json({"ok": False, "error": "key_not_found"}, code=404)
+                    return self._send_json({"ok": True, "key": lic.public_row(row)})
+            return self._send_json({"ok": False, "error": "unknown endpoint"}, code=404)
+        except Exception as e:
+            return self._send_json({"ok": False, "error": str(e)}, code=500)
+
     def do_HEAD(self):
         """HEAD: same routing as GET, headers only (lets `curl -I`
         check the service and the gzip headers)."""
@@ -2469,6 +2616,14 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
         try:
+            if path == "/admin" or path.startswith("/admin/"):
+                return self._admin_dispatch(parsed, path)
+            if path == "/login":
+                if not lic.license_enabled() or self._is_admin():
+                    return self._redirect("/")
+                return self._send(lic.login_html())
+            if not self._license_gate(parsed, path):
+                return
             self._dispatch(parsed, path)
         except (BrokenPipeError, ConnectionResetError):
             pass  # client went away mid-response — nothing to send
@@ -2520,6 +2675,13 @@ class Handler(BaseHTTPRequestHandler):
                 return default
 
         if path == "/healthz": return self._send_json({"ok": True})
+        if path == "/api/license/me":
+            if not lic.license_enabled():
+                return self._send_json({"ok": True, "license_system": "off"})
+            row, err = lic.get_store().authenticate(self._request_api_key(parsed), count_request=False)
+            if err:
+                return self._send_json({"ok": False, **err}, code=403)
+            return self._send_json({"ok": True, "key": lic.public_row(row)})
         if path not in ("/","/api/live_tick","/api/payouts","/api/bot_status","/api/ticker","/api/best_times","/api/signals","/api/assets","/api/candles"):
             return self._send_json({"error":"unknown endpoint"},code=404) if path.startswith("/api/") else self._send("<h2>Not found</h2>",code=404)
         # API endpoints that need no asset list first.
@@ -2608,6 +2770,14 @@ def main():
         # best_times / signals can never block candles / live_tick.
         STORE_HEAVY = LazyStore(demo=False)
         print("DB connecting in background — API answers 503 until it is up.")
+    if lic.license_enabled():
+        print("License system is ON — /api/* needs a buyer API key; "
+              "admin at /admin.")
+        if not lic.storage_is_persistent():
+            print("WARNING: license storage is not persistent — set "
+                  "LICENSE_DATABASE_URL or LICENSE_DB_PATH on a volume.")
+    else:
+        print("License system is OFF (LICENSE_ADMIN_PASSWORD not set).")
     if _viewer_password():
         print("Password protection is ON (VIEWER_PASSWORD is set).")
     else:

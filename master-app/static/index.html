@@ -30,9 +30,21 @@ button:disabled{opacity:.6}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--em2);box-shadow:0 0 12px var(--em2);animation:pl 1.6s infinite}
 @keyframes pl{50%{opacity:.35}}
 .price{font-size:40px;font-weight:900;letter-spacing:.5px}.chg{color:var(--em2);font-weight:700}
+.ctimer{display:flex;flex-direction:column;gap:5px;align-items:flex-end;text-align:right}
+.ctimer b{font-size:30px;font-weight:900;font-variant-numeric:tabular-nums;line-height:1}
+.ctimer small{color:var(--mut);font-size:11px;letter-spacing:.6px;text-transform:uppercase}
+.ctimer.urgent b{color:var(--red);animation:pl 1s infinite}
+.ctbar{width:92px;height:5px;border-radius:99px;background:rgba(255,255,255,.1);overflow:hidden}
+.ctbar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#059669,#34d399);border-radius:99px}
+.ctimer.urgent .ctbar i{background:var(--red)}
 .tf{display:flex;gap:6px}.tf button{width:auto;padding:6px 14px;margin:0;background:rgba(255,255,255,.07);box-shadow:none}
 .tf button.on{background:var(--em)}
 canvas{width:100%;height:240px;display:block}
+.chartwrap{position:relative}
+#chart{touch-action:none;cursor:grab}#chart:active{cursor:grabbing}
+.zoomctl{position:absolute;right:8px;top:8px;display:flex;gap:6px;z-index:2}
+.zoomctl button{width:38px;height:38px;padding:0;margin:0;border-radius:11px;font-size:19px;
+background:rgba(4,24,17,.82);border:1px solid var(--line);box-shadow:none;color:#eafff4}
 .row{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 .stat{text-align:center;padding:14px 6px}.stat b{font-size:20px;display:block}.stat span{color:var(--mut);font-size:12px}
@@ -66,6 +78,24 @@ border-radius:24px;padding:28px 22px;box-shadow:0 24px 70px rgba(0,0,0,.65);anim
 .tick{width:72px;height:72px;margin:0 auto 14px;border-radius:50%;display:grid;place-items:center;font-size:38px;color:#fff;
 background:linear-gradient(135deg,#059669,#34d399);box-shadow:0 0 34px rgba(52,211,153,.5)}
 .tick.bad{background:linear-gradient(135deg,#e11d48,#fb7185)}
+/* premium polish (preview-matched) */
+.glass{transition:transform .25s ease,border-color .25s ease}
+.glass:hover{border-color:rgba(52,211,153,.45)}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--em2);outline-offset:2px}
+.sig:hover{background:rgba(52,211,153,.07)}
+.aicon{width:42px;height:42px;flex:0 0 42px;border-radius:50%;display:grid;place-items:center;font-weight:900;font-size:12px;
+color:#03251a;background:linear-gradient(135deg,#34d399,#0ea5a4);box-shadow:0 0 18px rgba(52,211,153,.35)}
+.score{text-align:right}.score b{font-size:17px}.score small{letter-spacing:1px}
+.switch{position:relative;width:54px;height:30px;flex:0 0 54px;margin:0;padding:0;border-radius:99px;
+background:rgba(255,255,255,.14);box-shadow:none}
+.switch::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;
+background:#fff;transition:left .2s ease}
+.switch.on{background:linear-gradient(135deg,#059669,#34d399)}
+.switch.on::after{left:27px}
+.search{margin:0}
+#equity{height:110px}
+.exportbtn{background:rgba(255,255,255,.07);box-shadow:none;border:1px solid var(--line)}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body>
 <header><div class="logo"><div class="mark">BF</div><div><b>LITTLE MATRIX</b><small>BLUE FISH PRIME</small></div></div>
 <span id="plan" class="pill">FREE</span></header>
@@ -98,9 +128,14 @@ background:linear-gradient(135deg,#059669,#34d399);box-shadow:0 0 34px rgba(52,2
 <span class="livepill"><span class="dot"></span>LIVE · Market Open</span></div>
 <div class="glass">
 <div class="row"><select id="asset" style="width:auto;flex:1" onchange="loadChart()"></select>
-<div class="tf"><button class="on">M1</button><button>M5</button><button>M15</button></div></div>
-<div class="price" id="price">—</div><div class="chg" id="chg"></div>
-<canvas id="chart" width="900" height="480"></canvas>
+<div class="tf"><button class="on" onclick="setTf(1,this)">M1</button><button onclick="setTf(5,this)">M5</button><button onclick="setTf(15,this)">M15</button></div></div>
+<div class="row" style="align-items:flex-end"><div><div class="price" id="price">—</div><div class="chg" id="chg"></div></div>
+<div class="ctimer" id="candleTimer" aria-label="Candle countdown timer"><b id="ctTime">--:--</b>
+<small id="ctLabel">M1 candle closes</small><span class="ctbar"><i id="ctFill"></i></span></div></div>
+<div class="chartwrap"><canvas id="chart" width="900" height="480"></canvas>
+<div class="zoomctl"><button type="button" aria-label="Zoom in" onclick="zoomChart(.7)">+</button>
+<button type="button" aria-label="Zoom out" onclick="zoomChart(1.45)">−</button>
+<button type="button" aria-label="Reset chart" onclick="resetChart()">⟲</button></div></div>
 <p id="chartmsg" class="mut"></p></div>
 <div class="glass" id="livecard">
 <div class="row"><span class="livepill"><span class="dot"></span>LIVE SIGNAL</span><span class="mut" id="clock"></span></div>
@@ -109,17 +144,37 @@ background:linear-gradient(135deg,#059669,#34d399);box-shadow:0 0 34px rgba(52,2
 <div class="stats">
 <div class="glass stat"><span>Signals Today</span><b id="stSig">—</b></div>
 <div class="glass stat"><span>Win Rate</span><b id="stWin" class="call">—</b></div>
-<div class="glass stat"><span>Assets</span><b id="stAssets">—</b></div></div>
+<div class="glass stat"><span>Streak</span><b id="stStreak">—</b></div></div>
 </section>
 
 <section id="cat" class="page hide" style="display:grid;gap:14px">
 <div><h2>Signal Cataloger</h2><div class="mut" style="color:#34d399">SmartList · live data</div></div>
-<div class="chips"><button class="on">All</button><button>OTC</button><button>Forex</button><button>Crypto</button><button>Indices</button></div>
 <div class="glass">
-<label>Days <input id="days" type="number" value="7" min="1" max="30"></label>
-<label>Win-rate % <input id="wr" type="number" value="80"></label>
-<button onclick="cataloger()">✦ GENERATE SMARTLIST</button>
-<div id="catout"><p class="mut">Curated assets · AI Filter on</p></div></div>
+<label>Market</label>
+<div class="chips" id="catCats">
+<button class="on" data-cat="ALL" onclick="setCat('ALL',this)">All</button>
+<button data-cat="OTC" onclick="setCat('OTC',this)">OTC</button>
+<button data-cat="FOREX" onclick="setCat('FOREX',this)">Forex</button>
+<button data-cat="CRYPTO" onclick="setCat('CRYPTO',this)">Crypto</button>
+<button data-cat="OTHER" onclick="setCat('OTHER',this)">Indices</button></div>
+<p class="mut" id="catCount" style="margin:8px 0">Loading assets…</p>
+<label>Assets (tap to select)</label>
+<div class="chips" id="catAssets" style="flex-wrap:wrap;overflow:auto;max-height:230px"></div>
+<div class="row" style="margin:8px 0">
+<button class="ghost" onclick="selectVisible()">Select shown</button>
+<button class="ghost" onclick="clearAssets()">Clear</button></div>
+<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">
+<label>Days<input id="days" type="number" value="7" min="1" max="30"></label>
+<label>Win-rate %<input id="wr" type="number" value="80" min="50" max="99"></label>
+<label>Gale<select id="gale"><option value="0">No Gale</option>
+<option value="1" selected>MTG 1</option><option value="2">MTG 2</option></select></label></div>
+<div class="row" style="margin:10px 0"><div><b>✦ AI Filter</b>
+<small class="mut" style="display:block">Best time window · Volatility check · Trend confirmation</small></div>
+<button id="aiToggle" class="switch on" role="switch" aria-checked="true" aria-label="AI Filter" onclick="toggleAi(this)"></button></div>
+<input id="catSearch" class="search" type="search" placeholder="Search generated signals…" oninput="renderCatalog()">
+<button id="catBtn" onclick="cataloger()">✦ GENERATE SMARTLIST</button>
+<button id="copyBtn" class="ghost hide" onclick="copyList()">⧉ COPY LIST</button>
+<div id="catout"><p class="mut">Curated assets · AI Filter on · MTG1</p></div></div>
 </section>
 
 <section id="check" class="page hide" style="display:grid;gap:14px">
@@ -130,8 +185,16 @@ background:linear-gradient(135deg,#059669,#34d399);box-shadow:0 0 34px rgba(52,2
 <div class="glass stat"><span>Total</span><b id="ckTotal">0</b></div>
 <div class="glass stat"><span>Wins</span><b id="ckWin" class="call">0</b></div>
 <div class="glass stat"><span>Losses</span><b id="ckLoss" class="put">0</b></div></div></div>
-<div class="glass"><textarea id="list" rows="8" placeholder="USDMXN-OTC,10:15 M1 CALL"></textarea>
-<button onclick="checker()">Check Result</button><div id="checkout"></div></div>
+<div class="glass"><label>Check date<input id="ckDate" type="date"></label>
+<textarea id="list" rows="8" placeholder="USDMXN-OTC,10:15 M1 CALL"></textarea>
+<button id="checkBtn" onclick="checker()">Check Result</button>
+<div class="row" style="margin-top:12px"><b>Equity Curve</b><span class="call" id="eqVal">—</span></div>
+<canvas id="equity" width="900" height="220"></canvas>
+<div class="chips"><button class="on" onclick="filterResults('ALL',this)">All</button>
+<button onclick="filterResults('WIN',this)">Wins</button>
+<button onclick="filterResults('LOSS',this)">Losses</button></div>
+<button class="exportbtn" onclick="exportReport()">⇩ EXPORT REPORT</button>
+<div id="checkout"></div></div>
 </section>
 
 <section id="prem" class="page hide"><div class="glass"><h2>Premium</h2>
@@ -193,47 +256,176 @@ async function doLogin(ev){ev.preventDefault();
 async function enter(){if(!token)return;try{const me=await api('/api/me');
  plan.textContent=me.premium?'PREMIUM':'FREE';greetName.textContent=me.username;
  auth.classList.add('hide');app.classList.remove('hide');bottomnav.classList.remove('hide');
- const a=await api('/api/assets');const list=a.assets||[];
- asset.innerHTML=list.map(x=>`<option>${x}</option>`).join('');
- stAssets.textContent=list.length;
- if(list.includes('USDMXN_otc'))asset.value='USDMXN_otc';
- loadChart();liveSignal()}catch(e){chartmsg&&(chartmsg.textContent=friendly(e))}}
+ const a=await api('/api/assets');
+ const list=(a.assets||[]).map(x=>typeof x==='string'?x:(x.asset||x.name||'')).filter(Boolean);
+ allAssets=list.length?list:CURATED;
+ asset.innerHTML=allAssets.map(x=>`<option>${x}</option>`).join('');
+ if(allAssets.includes('USDMXN_otc'))asset.value='USDMXN_otc';
+ const curated=CURATED.filter(x=>allAssets.includes(x));
+ selectedAssets=new Set((curated.length?curated:allAssets).slice(0,me.premium?10:5));
+ renderCatAssets();
+ loadChart();liveSignal()}catch(e){chartmsg&&(chartmsg.textContent=friendly(e));
+  if(token&&!allAssets.length){allAssets=CURATED;selectedAssets=new Set(CURATED.slice(0,5));renderCatAssets()}}}
 function show(id,btn){document.querySelectorAll('.page').forEach(x=>x.classList.add('hide'));
  document.getElementById(id).classList.remove('hide');
  document.querySelectorAll('nav button').forEach(x=>x.classList.remove('on'));btn&&btn.classList.add('on');
  window.scrollTo({top:0,behavior:'smooth'})}
 function logout(){localStorage.removeItem('bf_token');location.reload()}
 setInterval(()=>{clock.textContent=new Date().toLocaleTimeString('en-GB',{timeZone:'Asia/Dhaka'})+' Dhaka'},1000);
+let tfMin=1,lastCandles=[],lastAssetName='',catSignals=[],catMeta=null,checkResults=[],resultFilter='ALL',aiOn=true;
+const CURATED=['BRLUSD_otc','USDBDT_otc','XRPUSD_otc','USDINR_otc','USDDZD_otc','USDCOP_otc','USDPHP_otc','USDEGP_otc','NZDJPY_otc','ETHUSD_otc'];
+let allAssets=[],catFilter='ALL',selectedAssets=new Set(CURATED.slice(0,5));
+const CRYPTO=['BTC','ETH','XRP','LTC','DOGE','SOL','ADA','BNB','TRX','DOT','LINK','MATIC','AVAX','SHIB','TON','BCH','XLM','ATOM','NEAR','UNI'];
+const CURR=new Set('USD EUR GBP JPY AUD CAD CHF NZD BRL BDT INR DZD COP PHP EGP MXN IDR PKR NGN ZAR TRY PLN SEK NOK DKK HKD SGD KRW THB VND MYR RUB UAH ARS CLP PEN KES GHS MAD TND LKR NPR MMK KHR'.split(' '));
+function assetCat(a){const base=a.replace(/_otc$/i,'').toUpperCase();
+ if(CRYPTO.some(c=>base.startsWith(c)))return 'CRYPTO';
+ if(/^[A-Z]{6}$/.test(base)&&CURR.has(base.slice(0,3))&&CURR.has(base.slice(3)))return 'FOREX';
+ return 'OTHER'}
+function inCat(a){return catFilter==='ALL'||(catFilter==='OTC'?/_otc$/i.test(a):assetCat(a)===catFilter)}
+function assetCap(){return plan.textContent==='PREMIUM'?40:5}
+function catCountText(n){const label={ALL:'All',OTC:'OTC',FOREX:'Forex',CRYPTO:'Crypto',OTHER:'Indices'}[catFilter];
+ catCount.textContent=label+' market · '+n+' assets · '+selectedAssets.size+
+  ' selected (max '+assetCap()+')'}
+function renderCatAssets(){const list=allAssets.filter(inCat);catCountText(list.length);
+ catAssets.innerHTML=list.length?list.map(x=>
+  `<button class="${selectedAssets.has(x)?'on':''}" data-a="${x}" onclick="toggleAsset('${x}',this)">${x.replace(/_otc$/i,'-OTC')}</button>`).join('')
+  :'<p class="mut">No asset in this market.</p>'}
+function setCat(c,btn){catFilter=c;
+ document.querySelectorAll('#catCats button').forEach(b=>b.classList.remove('on'));
+ btn.classList.add('on');renderCatAssets()}
+function toggleAsset(a,btn){if(selectedAssets.has(a))selectedAssets.delete(a);
+ else if(selectedAssets.size>=assetCap()){
+  catout.innerHTML='<p class="msg err">Max '+assetCap()+' assets on your plan. Deselect one first.</p>';return}
+ else selectedAssets.add(a);
+ btn.classList.toggle('on',selectedAssets.has(a));
+ catCountText(allAssets.filter(inCat).length)}
+function selectVisible(){for(const a of allAssets.filter(inCat)){
+  if(selectedAssets.size>=assetCap())break;selectedAssets.add(a)}renderCatAssets()}
+function clearAssets(){selectedAssets.clear();renderCatAssets()}
+let viewCount=70,viewBack=0; // visible candles, candles scrolled back from latest
+let lastMinuteSlot=Math.floor(Date.now()/60000);
+function updateCandleTimer(){const total=tfMin*60,now=Date.now()/1000,
+ remain=total-(now%total),secs=Math.ceil(remain);
+ ctTime.textContent=String(Math.floor(secs/60)).padStart(2,'0')+':'+String(secs%60).padStart(2,'0');
+ ctLabel.textContent='M'+tfMin+' candle closes';
+ ctFill.style.width=((total-remain)/total*100).toFixed(1)+'%';
+ candleTimer.classList.toggle('urgent',remain<=5);
+ const slot=Math.floor(now/60);
+ if(slot!==lastMinuteSlot){lastMinuteSlot=slot;
+  if(token&&lastCandles.length&&!app.classList.contains('hide'))loadChart()}}
+setInterval(updateCandleTimer,250);updateCandleTimer();
+function setTf(m,btn){tfMin=m;document.querySelectorAll('.tf button').forEach(b=>b.classList.remove('on'));
+ btn.classList.add('on');viewCount=70;viewBack=0;updateCandleTimer();if(lastCandles.length)drawChart()}
+function aggregate(cs,m){if(m===1)return cs;const out=[];
+ for(let i=0;i<cs.length;i+=m){const g=cs.slice(i,i+m);if(!g.length)continue;
+  out.push({time:g[0].time,open:g[0].open,close:g[g.length-1].close,
+   high:Math.max(...g.map(x=>x.high)),low:Math.min(...g.map(x=>x.low))})}return out}
+function toggleAi(btn){aiOn=!aiOn;btn.classList.toggle('on',aiOn);
+ btn.setAttribute('aria-checked',aiOn);renderCatalog()}
+function renderCatalog(){if(!catMeta)return;
+ const q=(catSearch.value||'').toLowerCase();
+ let rows=catSignals.filter(s=>!q||s.asset.toLowerCase().includes(q)||s.direction.toLowerCase().includes(q));
+ if(aiOn)rows=[...rows].sort((a,b)=>(b.confidence||0)-(a.confidence||0));
+ catout.innerHTML=rows.length?
+  `<p class="mut">${rows.length} signals · CALL ${catMeta.call} · PUT ${catMeta.put} · pool ${catMeta.pool} · LIVE${aiOn?' · AI Filter on':''}${(catMeta.skipped_assets||[]).length?' · skipped (no data): '+catMeta.skipped_assets.join(', '):''}</p>`+
+  rows.map(s=>`<div class="sig"><span class="aicon">${s.asset.slice(0,3)}</span>
+  <span style="flex:1"><b>${s.asset}</b><small>${s.time} · M1 · ${(s.patterns||[]).join(' + ')}</small></span>
+  <span class="score"><b>${s.confidence}%</b><small>SCORE</small></span>
+  <span class="tag ${s.direction.toLowerCase()}">${s.direction==='CALL'?'↑':'↓'} ${s.direction}</span></div>`).join('')
+  :'<p class="mut">No signal matches your search.</p>'}
+function renderResults(){const rows=checkResults.filter(r=>resultFilter==='ALL'||r.result===resultFilter);
+ const icon=r=>r==='WIN'?'✅':r==='LOSS'?'❌':r==='DOJI'?'➖':'❓';
+ checkout.innerHTML=rows.length?rows.map(r=>`<div class="sig"><span class="aicon">${esc(r.asset.slice(0,3))}</span>
+  <span style="flex:1"><b>${esc(r.asset)}</b><small>${esc(r.time)} · ${esc(r.stage||'MTG1')}</small></span>
+  <span class="tag ${esc(String(r.direction).toLowerCase())}">${esc(r.direction)}</span>
+  <b class="${r.result==='WIN'?'call':r.result==='LOSS'?'put':''}">${icon(r.result)} ${esc(r.result)}</b></div>`).join('')
+  :'<p class="mut">No results in this filter.</p>'}
+function filterResults(f,btn){resultFilter=f;
+ btn.parentElement.querySelectorAll('button').forEach(b=>b.classList.remove('on'));
+ btn.classList.add('on');renderResults()}
+function drawEquity(){const c=equity.getContext('2d'),W=900,Hh=220;c.clearRect(0,0,W,Hh);
+ let v=0;const pts=[0];checkResults.forEach(r=>{if(r.result==='WIN')v+=.92;else if(r.result==='LOSS')v-=1;pts.push(v)});
+ eqVal.textContent=checkResults.length?((v>=0?'+':'')+v.toFixed(2)+' units'):'—';
+ if(pts.length<2)return;const hi=Math.max(...pts,0),lo=Math.min(...pts,0),rg=(hi-lo)||1;
+ const y=x=>Hh-18-(x-lo)/rg*(Hh-36);
+ c.strokeStyle='rgba(52,211,153,.18)';c.beginPath();c.moveTo(0,y(0));c.lineTo(W,y(0));c.stroke();
+ c.strokeStyle='#34d399';c.lineWidth=3;c.beginPath();
+ pts.forEach((p,i)=>{const x=12+i*(W-24)/(pts.length-1);i?c.lineTo(x,y(p)):c.moveTo(x,y(p))});c.stroke()}
+function exportReport(){if(!checkResults.length){checkout.innerHTML='<p class="msg err">Check a list first, then export.</p>';return}
+ const csv='asset,time,direction,result\n'+checkResults.map(r=>[r.asset,r.time,r.direction,r.result].join(',')).join('\n');
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
+ a.download='blue-fish-checker-report.csv';a.click();URL.revokeObjectURL(a.href)}
 async function loadChart(){try{const d=await api('/api/candles?asset='+encodeURIComponent(asset.value));
- const cs=d.candles.slice(-70),last=cs[cs.length-1],first=cs[0];
- price.textContent=last?last.close:'—';
- const pc=first?((last.close-first.close)/first.close*100):0;
- chg.textContent=(pc>=0?'+':'')+pc.toFixed(2)+'% · '+(last?last.time:'')+' · LIVE';
- chartmsg.textContent=d.asset+' · '+d.candles.length+' live candles';
+ lastCandles=d.candles;lastAssetName=d.asset;viewCount=70;viewBack=0;drawChart()}
+ catch(e){price.textContent='—';chartmsg.textContent=friendly(e)}}
+function clampView(total){viewCount=Math.max(10,Math.min(viewCount,Math.max(10,total)));
+ viewBack=Math.max(0,Math.min(viewBack,Math.max(0,total-viewCount)))}
+function zoomChart(f){const total=aggregate(lastCandles,tfMin).length;if(!total)return;
+ viewCount=Math.round(viewCount*f);clampView(total);drawChart()}
+function resetChart(){viewCount=70;viewBack=0;if(lastCandles.length)drawChart()}
+function drawChart(){const all=aggregate(lastCandles,tfMin);if(!all.length)return;
+ clampView(all.length);
+ const end=all.length-viewBack,cs=all.slice(Math.max(0,end-viewCount),end),
+ last=all[all.length-1],vlast=cs[cs.length-1],first=cs[0];if(!vlast)return;
+ price.textContent=last.close;
+ const pc=first?((vlast.close-first.close)/first.close*100):0;
+ chg.textContent=(pc>=0?'+':'')+pc.toFixed(2)+'% · '+vlast.time+' · LIVE';
+ chartmsg.textContent=lastAssetName+' · '+lastCandles.length+' live candles · M'+tfMin+
+  ' · showing '+cs.length+(viewBack?' · scrolled back '+viewBack:'')+' · pinch / drag to zoom';
  const c=chart.getContext('2d'),W=900,Hh=480;c.clearRect(0,0,W,Hh);
  let hi=Math.max(...cs.map(x=>x.high)),lo=Math.min(...cs.map(x=>x.low)),pad=(hi-lo)*.08||1;hi+=pad;lo-=pad;
- const y=v=>Hh-30-(v-lo)/(hi-lo)*(Hh-60);
+ const y=v=>Hh-30-(v-lo)/(hi-lo)*(Hh-60),step=(W-140)/cs.length,bw=Math.max(2,Math.min(16,step*.62));
  c.strokeStyle='rgba(52,211,153,.14)';c.fillStyle='#8fb8a6';c.font='20px system-ui';
  for(let i=0;i<=4;i++){const v=lo+(hi-lo)*i/4;c.beginPath();c.moveTo(0,y(v));c.lineTo(W-110,y(v));c.stroke();
   c.fillText(v.toFixed(4),W-105,y(v)+6)}
- // EMA line
- let ema=cs[0].close;c.strokeStyle='#34d399';c.lineWidth=2;c.beginPath();
- cs.forEach((x,i)=>{ema=x.close*.18+ema*.82;const px=14+i*((W-140)/cs.length);
-  i?c.lineTo(px,y(ema)):c.moveTo(px,y(ema))});c.stroke();c.lineWidth=1;
- cs.forEach((x,i)=>{const px=14+i*((W-140)/cs.length);
+ // EMA over full series, drawn for visible window
+ let ema=all[0].close;const emas=all.map(x=>ema=x.close*.18+ema*.82);
+ c.strokeStyle='#34d399';c.lineWidth=2;c.beginPath();
+ cs.forEach((x,i)=>{const px=14+i*step;i?c.lineTo(px,y(emas[end-cs.length+i])):c.moveTo(px,y(emas[end-cs.length+i]))});
+ c.stroke();c.lineWidth=1;
+ cs.forEach((x,i)=>{const px=14+i*step;
   c.strokeStyle=c.fillStyle=x.close>=x.open?'#10b981':'#fb4d6d';
   c.beginPath();c.moveTo(px,y(x.high));c.lineTo(px,y(x.low));c.stroke();
-  c.fillRect(px-4,y(Math.max(x.open,x.close)),8,Math.max(3,Math.abs(y(x.open)-y(x.close))))})}
- catch(e){price.textContent='—';chartmsg.textContent=friendly(e)}}
-async function cataloger(){catout.innerHTML='<p class="mut">Generating from live data…</p>';try{
- const assets=[...asset.options].map(o=>o.value);
- const d=await api('/api/cataloger','POST',{assets,days:+days.value,winrate:+wr.value,gale:1});
- stSig.textContent=d.signals.length;
- catout.innerHTML=`<p class="mut">${d.signals.length} signals · pool ${d.pool} · LIVE</p>`+
-  d.signals.map(s=>`<div class="sig"><span><b>${s.asset.replace('_otc','_otc')}</b>
-  <small>${s.time} · M1 · SmartList</small></span>
-  <span class="tag ${s.direction.toLowerCase()}">${s.direction==='CALL'?'↑':'↓'} ${s.direction}</span></div>`).join('')}
- catch(e){catout.innerHTML='<p class="msg err">'+friendly(e)+'</p>'}}
+  c.fillRect(px-bw/2,y(Math.max(x.open,x.close)),bw,Math.max(3,Math.abs(y(x.open)-y(x.close))))})}
+// Pinch zoom + drag pan (touch & mouse), wheel zoom, double-tap reset
+(function(){const el=document.getElementById('chart'),ptrs=new Map();
+ let startDist=0,startCount=70,startX=0,startBack=0,lastTap=0;
+ const dist=()=>{const[a,b]=[...ptrs.values()];return Math.hypot(a.x-b.x,a.y-b.y)};
+ el.addEventListener('pointerdown',e=>{el.setPointerCapture(e.pointerId);
+  ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(ptrs.size===2){startDist=dist();startCount=viewCount}
+  else{startX=e.clientX;startBack=viewBack;
+   const now=Date.now();if(now-lastTap<300)resetChart();lastTap=now}});
+ el.addEventListener('pointermove',e=>{if(!ptrs.has(e.pointerId))return;
+  ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  const total=aggregate(lastCandles,tfMin).length;if(!total)return;
+  if(ptrs.size===2&&startDist>0){viewCount=Math.round(startCount*startDist/Math.max(20,dist()));
+   clampView(total);drawChart()}
+  else if(ptrs.size===1){const pxPerCandle=Math.max(2,el.clientWidth/Math.max(1,viewCount));
+   viewBack=startBack+Math.round((e.clientX-startX)/pxPerCandle);
+   clampView(total);drawChart()}});
+ const end=e=>{ptrs.delete(e.pointerId);
+  if(ptrs.size===1){const[a]=[...ptrs.values()];startX=a.x;startBack=viewBack}};
+ el.addEventListener('pointerup',end);el.addEventListener('pointercancel',end);
+ el.addEventListener('wheel',e=>{e.preventDefault();zoomChart(e.deltaY<0?.85:1.18)},{passive:false});
+})();
+let lastList='';
+async function cataloger(){const assets=[...selectedAssets];
+ if(!assets.length){catout.innerHTML='<p class="msg err">Select at least 1 asset.</p>';return}
+ catBtn.disabled=true;catBtn.textContent='Generating from live data…';
+ catout.innerHTML='<p class="mut">Scanning '+assets.length+' assets · '+days.value+' days…</p>';try{
+ const d=await api('/api/cataloger','POST',{assets,days:+days.value,winrate:+wr.value,gale:+gale.value});
+ stSig.textContent=d.signals.length;lastList=d.text||'';
+ copyBtn.classList.toggle('hide',!d.signals.length);
+ catSignals=d.signals;catMeta=d;
+ if(d.signals.length)renderCatalog();
+ else catout.innerHTML='<p class="mut">No quality signal at this win-rate. Lower win-rate or add assets.'+
+  ((d.skipped_assets||[]).length?' Skipped (no data): '+d.skipped_assets.join(', '):'')+'</p>'}
+ catch(e){catout.innerHTML='<p class="msg err">'+friendly(e)+'</p>'}
+ catBtn.disabled=false;catBtn.textContent='✦ GENERATE SMARTLIST'}
+async function copyList(){try{await navigator.clipboard.writeText(lastList);
+ copyBtn.textContent='✓ COPIED';setTimeout(()=>copyBtn.textContent='⧉ COPY LIST',1600)}
+ catch(e){catout.innerHTML='<textarea rows="8">'+lastList+'</textarea>'}}
 async function liveSignal(){try{const d=await api('/api/live-signal?asset='+encodeURIComponent(asset.value));
  liveout.innerHTML=d.signal?`<div class="row"><span class="bigdir ${d.signal.toLowerCase()}">
   ${d.signal==='CALL'?'▲':'▼'} ${d.signal}</span><span class="mut">${d.asset}<br>Entry ${d.price||''}</span></div>
@@ -242,17 +434,26 @@ async function liveSignal(){try{const d=await api('/api/live-signal?asset='+enco
   <span class="call">Expert Signal</span></div></div>`
  :`<p class="mut">No quality signal now (score ${d.score}). Wait for next scan.</p>`}
  catch(e){liveout.innerHTML='<p class="msg err">'+friendly(e)+'</p>'}}
-async function checker(){const signals=list.value.trim().split('\n').filter(Boolean).map(l=>{
- const m=l.match(/([\w]+)-OTC,(\d\d:\d\d).*?(CALL|PUT)/i);
- return m?{asset:m[1]+'_otc',time:m[2],direction:m[3].toUpperCase()}:null}).filter(Boolean);
- try{const d=await api('/api/checker','POST',{signals});
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function checker(){if(!list.value.trim()){checkout.innerHTML='<p class="msg err">Paste a signal list first.</p>';return}
+ checkBtn.disabled=true;checkBtn.textContent='Checking live data…';
+ checkout.innerHTML='<p class="mut">Checking…</p>';
+ try{const d=await api('/api/checker','POST',{text:list.value,date:ckDate.value||undefined});
  accVal.textContent=d.accuracy+'%';accRing.style.setProperty('--p',d.accuracy);
- ckTotal.textContent=d.win+d.loss+d.doji;ckWin.textContent=d.win;ckLoss.textContent=d.loss;
- stWin.textContent=d.accuracy+'%';accSub.textContent='WIN '+d.win+' · LOSS '+d.loss+' · DOJI '+d.doji;
- checkout.innerHTML=d.results.map(r=>`<div class="sig"><span><b>${r.asset}</b>
-  <small>${r.time} · M1</small></span><span class="tag ${r.direction.toLowerCase()}">${r.direction}</span>
-  <b class="${r.result==='WIN'?'call':r.result==='LOSS'?'put':''}">${r.result}</b></div>`).join('')}
- catch(e){checkout.innerHTML='<p class="msg err">'+friendly(e)+'</p>'}}
+ ckTotal.textContent=d.total;ckWin.textContent=d.win;ckLoss.textContent=d.loss;
+ stWin.textContent=d.accuracy+'%';
+ accSub.textContent='WIN '+d.win+' · LOSS '+d.loss+' · DOJI '+d.doji+
+  (d.pending?' · PENDING '+d.pending:'')+(d.nodata?' · NO DATA '+d.nodata:'')+
+  (d.duplicates?' · duplicate '+d.duplicates:'');
+ checkResults=d.results;renderResults();drawEquity();
+ let streak=0;for(let i=d.results.length-1;i>=0;i--){if(d.results[i].result==='WIN')streak++;else break}
+ stStreak.textContent=streak?streak+' Wins':'—';
+ if((d.invalid_lines||[]).length)checkout.innerHTML+='<p class="msg err">Invalid line(s): '+
+   d.invalid_lines.map(x=>x.line+': '+esc(x.text)).join(' · ')+'</p>'}
+ catch(e){checkout.innerHTML='<p class="msg err">'+esc(friendly(e))+'</p>'}
+ checkBtn.disabled=false;checkBtn.textContent='Check Result'}
+ckDate.value=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Dhaka'});
+ckDate.max=ckDate.value;
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
 enter();
 </script></body></html>

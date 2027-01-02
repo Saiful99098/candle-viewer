@@ -99,16 +99,22 @@ def cataloger(candles_by_asset_day, assets, winrate=80, gale=1, max_per_hour=6, 
     bar=eff/100.0
     pool=[]
     for asset in assets:
-        hist=candles_by_asset_day.get(asset,[])
+        hist=[d for d in candles_by_asset_day.get(asset,[]) if d]
         if not hist: continue
         minutes=min(len(d) for d in hist)
+        if minutes<4: continue
         for m in range(3,minutes):
             score,detail=pattern_votes(hist,m)
             if abs(score)>=bar:
                 hh,mm=divmod(m,60)
+                direction="CALL" if score>0 else "PUT"
+                want=1 if score>0 else -1
                 pool.append({"asset":asset,"time":f"{hh:02d}:{mm:02d}",
-                             "direction":"CALL" if score>0 else "PUT",
-                             "score":round(abs(score),3),"gale":gale,"detail":detail})
+                             "direction":direction,
+                             "score":round(abs(score),3),
+                             "confidence":round(abs(score)*100),
+                             "patterns":[k for k,v in detail.items() if v*want>0],
+                             "gale":gale,"detail":detail})
     pool.sort(key=lambda x:-x["score"])
     out=[]; per_hour=defaultdict(int); per_asset=defaultdict(int); used=[]
     for s in pool:
@@ -118,7 +124,10 @@ def cataloger(candles_by_asset_day, assets, winrate=80, gale=1, max_per_hour=6, 
         if any(s["asset"]==a and abs(mins-t)<15 for a,t in used): continue
         out.append(s); per_hour[h]+=1; per_asset[s["asset"]]+=1; used.append((s["asset"],mins))
     out.sort(key=lambda x:x["time"])
-    return {"signals":out,"pool":len(pool),"effective_bar":round(eff,1),"days":days}
+    text="\n".join(f"{s['asset'].replace('_otc','-OTC')},{s['time']} M1 {s['direction']}" for s in out)
+    return {"signals":out,"pool":len(pool),"effective_bar":round(eff,1),"days":days,
+            "call":sum(s["direction"]=="CALL" for s in out),
+            "put":sum(s["direction"]=="PUT" for s in out),"text":text}
 
 def check_list(signals, candles_by_asset):
     """signals: [{asset,time,direction}]; candles_by_asset {asset:[candles target day]}

@@ -7,8 +7,10 @@ import engine, server
 # mock LIVE upstream (no demo fallback exists anymore)
 server.DATA_KEY='test-key'
 def fake_fetch(path):
-    if path.startswith('/api/assets'): return {"assets":["USDMXN_otc","BRLUSD_otc"]}
+    if path.startswith('/api/assets'):
+        return {"assets":["USDMXN_otc","BRLUSD_otc","AUDCAD","EURUSD","BTCUSD_otc","ETHUSD_otc"]}
     if path.startswith('/api/payouts'): return {"payouts":[{"asset":"USDMXN_otc","payout":92}]}
+    if 'asset=AUDCAD' in path: return {"asset":"AUDCAD","candles":[]}  # closed/empty
     return {"asset":"USDMXN_otc","candles":candles()}
 server.fetch_json=fake_fetch
 from http.server import ThreadingHTTPServer
@@ -46,10 +48,18 @@ code,log=req('/api/auth/login','POST',{"username":" Saiful ","password":"secret1
 assert code==200 and log['token'],log
 assert req('/api/auth/register','POST',{"username":"saiful","password":"secret1"})[0]==409
 html=open(os.path.join(os.path.dirname(__file__),'..','static','index.html')).read()
-for x in ['Account Created Successfully','Go to Login','showAuth','doRegister','doLogin','Confirm Password','Login Successful','LIVE SIGNAL','GENERATE SMARTLIST','Overall Performance','bottomnav','CONFIDENCE']:
+for x in ['Account Created Successfully','Go to Login','showAuth','doRegister','doLogin','Confirm Password','Login Successful','LIVE SIGNAL','GENERATE SMARTLIST','Overall Performance','bottomnav','CONFIDENCE','candleTimer','updateCandleTimer','candle closes','ctFill']:
     assert x in html,x
-code,cat=req('/api/cataloger','POST',{"assets":["USDMXN_otc"],"days":7,"winrate":80},tok)
+for x in ['id="catCats"',"setCat('OTC',this)","setCat('FOREX',this)","setCat('CRYPTO',this)",
+          'renderCatAssets','toggleAsset','selectedAssets','catCount','skipped_assets']:
+    assert x in html,x
+# all-empty assets: friendly 503, no quota burned
+code,cat=req('/api/cataloger','POST',{"assets":["AUDCAD"],"days":7,"winrate":80},tok)
+assert code==503 and cat['skipped_assets']==["AUDCAD"],cat
+# empty AUDCAD skipped, other asset still generates (quota use #1)
+code,cat=req('/api/cataloger','POST',{"assets":["AUDCAD","USDMXN_otc"],"days":7,"winrate":80},tok)
 assert code==200 and 'signals' in cat,cat
+assert cat['skipped_assets']==["AUDCAD"] and cat['assets_used']==["USDMXN_otc"],cat
 # free limit: 6 more ok (7 total), 8th blocked
 for _ in range(6): assert req('/api/cataloger','POST',{"assets":["USDMXN_otc"]},tok)[0]==200
 assert req('/api/cataloger','POST',{"assets":["USDMXN_otc"]},tok)[0]==403

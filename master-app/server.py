@@ -3,11 +3,12 @@ Env: PORT, APP_DB_PATH, APP_SECRET, ADMIN_PASSWORD,
      DATA_API_BASE (default https://bluefishprime.my), DATA_API_KEY (license key, server-side only)
 Free: cataloger/checker 7/day, max 5 assets. Premium: unlimited, 40 assets.
 """
-import os, json, time, hmac, hashlib, secrets, sqlite3, urllib.request, urllib.parse
+import os, json, time, hmac, hashlib, secrets, sqlite3, threading, urllib.request, urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-import engine
+import engine, checker as checker_mod
 
 ROOT=Path(__file__).parent
 DB=os.environ.get("APP_DB_PATH", str(ROOT/"app.db"))
@@ -68,7 +69,15 @@ def fetch_json(path):
 
 class LiveDataError(Exception): pass
 
+_CACHE={}
 def get_candles(asset,date=None):
+    key=(asset,date)
+    if date and date<today() and key in _CACHE and time.time()-_CACHE[key][0]<1800:
+        return _CACHE[key][1],False
+    candles,_=_get_candles_live(asset,date)
+    if date and date<today(): _CACHE[key]=(time.time(),candles)
+    return candles,False
+def _get_candles_live(asset,date=None):
     """LIVE data only — no demo fallback. Raises if key missing/upstream fails."""
     if not DATA_KEY:
         raise LiveDataError("live_data_not_configured: set DATA_API_KEY (private license key) in Coolify env")
@@ -178,32 +187,92 @@ class H(BaseHTTPRequestHandler):
         if not row: return
         premium=is_premium(row)
         if p.path=="/api/cataloger":
-            assets=list(b.get("assets",[]))[:PREMIUM_ASSETS if premium else FREE_ASSETS]
-            if not assets: return self.send_json({"error":"no_assets"},400)
+            raw=b.get("assets",[])
+            assets=list(dict.fromkeys(str(a).strip() for a in raw if str(a).strip())) \
+                if isinstance(raw,list) else []
+            assets=assets or ["BRLUSD_otc","USDBDT_otc","XRPUSD_otc","USDINR_otc","USDDZD_otc","USDCOP_otc","USDPHP_otc","USDEGP_otc","NZDJPY_otc","ETHUSD_otc"]
+            assets=assets[:PREMIUM_ASSETS if premium else FREE_ASSETS]
+            days=max(1,min(int(b.get("days",7)),30 if premium else 7))
+            winrate=max(50,min(99,float(b.get("winrate",80))))
+            gale=max(0,min(3,int(b.get("gale",1))))
+            jobs=[(a,(datetime.now(DHAKA).date()-timedelta(days=off)).isoformat())
+                  for a in assets for off in range(days,0,-1)]
+            hist={a:[] for a in assets}; skipped_days=0
+            def fetch(job):
+                # One empty/closed asset (e.g. AUDCAD on a weekend) must
+                # never kill the whole list — skip that asset/day only.
+                try: return job,get_candles(job[0],job[1])[0],None
+                except LiveDataError as e: return job,None,str(e)
+            with ThreadPoolExecutor(max_workers=8) as ex:
+                results=list(ex.map(fetch,jobs))
+            errors=[e for _,c,e in results if e]
+            if errors and all("live_data_not_configured" in e for e in errors):
+                return self.send_json({"error":errors[0],
+                    "message":"Live data key not set on server (DATA_API_KEY)."},503)
+            for (a,d),candles,err in results:
+                if candles: hist[a].append(candles)
+                else: skipped_days+=1
+            # need at least 2 prior days for a meaningful cataloger read
+            used=[a for a in assets if len(hist[a])>=2]
+            skipped=[a for a in assets if a not in used]
+            if not used:
+                return self.send_json({"error":"live_data_empty",
+                    "message":"No live candle data for the selected assets. "
+                              "Try OTC assets or another market.",
+                    "skipped_assets":skipped},503)
             if not use_quota(row["username"],"cataloger",premium):
                 return self.send_json({"error":"free_limit","message":"Free 7/day done. Premium = unlimited."},403)
-            days=min(int(b.get("days",7)),30 if premium else 7)
-            hist={}
-            try:
-                for a in assets:
-                    hist[a]=[]
-                    for off in range(days,0,-1):
-                        d=(datetime.now(DHAKA).date()-timedelta(days=off)).isoformat()
-                        candles,dm=get_candles(a,d); hist[a].append(candles)
-            except LiveDataError as e: return self.send_json({"error":str(e)},503)
-            r=engine.cataloger(hist,assets,winrate=float(b.get("winrate",80)),
-                               gale=int(b.get("gale",1)))
-            return self.send_json({**r,"live":True,"premium":premium})
+            r=engine.cataloger(hist,used,winrate=winrate,gale=gale)
+            return self.send_json({**r,"live":True,"premium":premium,
+                                   "assets_used":used,"skipped_assets":skipped,
+                                   "skipped_days":skipped_days})
         if p.path in ("/api/checker","/api/backtest"):
-            if not use_quota(row["username"],"checker",premium):
-                return self.send_json({"error":"free_limit"},403)
-            signals=b.get("signals",[])[:400 if premium else 50]
-            date=b.get("date") or today()
+            # Accept pasted text (preferred) or a signals array. Validate
+            # everything before quota, so a bad/empty list never burns a use.
+            if isinstance(b.get("text"),str):
+                parsed=checker_mod.parse_signal_lines(b["text"])
+                signals,invalid=parsed["signals"],parsed["invalid"]
+                duplicates=parsed["duplicates"]
+            else:
+                signals=b.get("signals") or []
+                invalid=[]; duplicates=0
+                if not isinstance(signals,list):
+                    return self.send_json({"error":"bad_signals"},400)
+            if not signals:
+                return self.send_json({"error":"no_signals",
+                    "message":"No valid signal lines found. Example: USDMXN-OTC,10:15 M1 CALL",
+                    "invalid":invalid},400)
+            limit=400 if premium else 50
+            if len(signals)>limit:
+                return self.send_json({"error":"too_many_signals",
+                    "message":f"Max {limit} signals per check."},400)
+            date=str(b.get("date") or today())
+            try: checked=datetime.strptime(date,"%Y-%m-%d").date()
+            except ValueError:
+                return self.send_json({"error":"bad_date",
+                    "message":"Date must be YYYY-MM-DD."},400)
+            if checked>datetime.now(DHAKA).date():
+                return self.send_json({"error":"future_date",
+                    "message":"Future date cannot be checked yet."},400)
             by={}
             try:
-                for a in {s["asset"] for s in signals}: by[a],_=get_candles(a,date)
-            except LiveDataError as e: return self.send_json({"error":str(e)},503)
-            return self.send_json(engine.check_list(signals,by))
+                wanted={checker_mod.normalize_asset(s["asset"]) for s in signals
+                        if isinstance(s,dict) and s.get("asset")}
+            except Exception:
+                return self.send_json({"error":"bad_signals"},400)
+            for a in wanted:
+                try: by[a],_=get_candles(a,date)
+                except LiveDataError as e:
+                    if "live_data_not_configured" in str(e):
+                        return self.send_json({"error":str(e),
+                            "message":"Live data key not set on server (DATA_API_KEY)."},503)
+                    by[a]=[]  # empty/closed asset -> NO DATA, never guessed
+            if not use_quota(row["username"],"checker",premium):
+                return self.send_json({"error":"free_limit",
+                    "message":"Free 7/day done. Premium = unlimited."},403)
+            out=checker_mod.check_list(signals,by)
+            return self.send_json({**out,"date":date,"invalid_lines":invalid,
+                                   "duplicates":duplicates,"live":True})
         self.send_json({"error":"not_found"},404)
 
 if __name__=="__main__":

@@ -139,3 +139,22 @@ assert '3D sticker' in css
 m=re.search(r'bf-v(\d+)',sw)
 assert m and int(m.group(1))>=10,'SW cache not bumped past bf-v9'
 print("CHECKER DATE + MTG/NON-MTG + STICKER MENU OK")
+
+# --- cinematic lighting: PBR / volumetric / GI / reflections / particles / bloom ---
+assert 'CINEMATIC LIGHTING' in css
+for x in ['#cineFx{position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none}',
+          '#cineFx .beam{','mix-blend-mode:screen','@keyframes beamSway',
+          '#cineFx .gi{','#cineFx .keylight{','#cineFx .dust{','@keyframes dustFloat',
+          '--bloom:','--fresnel:','.glass::before{','.glass::after{',
+          'radial-gradient(rgba(255,255,255,.020) 1px,transparent 1.4px) 0 0/7px 7px',
+          'nav::after{','.chartwrap{border-radius:16px']:
+    assert x in css,x
+for x in ["fx.id='cineFx'",'class="beam b1"','class="gi"','class="keylight"',
+          "d.className='dust'",'prefers-reduced-motion: reduce',
+          'requestAnimationFrame','--gx','--lx']:
+    assert x in html,x
+assert html.count("className='dust'")==1 and 'i<20' in html,'particle count must stay capped'
+assert 'backdrop-filter:blur(40' not in css,'no heavy blur (lag guard)'
+m=re.search(r'bf-v(\d+)',sw)
+assert m and int(m.group(1))>=11,'SW cache not bumped past bf-v10'
+print("CINEMATIC LIGHTING PBR BLOOM VOLUMETRIC OK")

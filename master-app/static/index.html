@@ -357,6 +357,78 @@ inset 0 2px 0 rgba(255,255,255,.85),inset 0 -5px 9px rgba(2,44,34,.45)}
 nav button.on b svg{stroke-width:2.5;filter:drop-shadow(0 1px 0 rgba(255,255,255,.45))}
 nav button:active b{transform:translateY(1px) scale(.94)}
 @media (hover:hover){nav button:not(.on):hover b{transform:translateY(-3px) rotate(-2deg)}}
+
+/* ===== CINEMATIC LIGHTING — reel techniques translated to UI =====
+   PBR materials · normal-map micro texture · volumetric light · shadow-map
+   contact shadows · global-illumination bounce · screen-space reflections ·
+   particle dust · bloom. Transform/opacity only: no lag, no freeze. */
+:root{--bloom:0 0 6px rgba(110,231,183,.85),0 0 18px rgba(52,211,153,.55),0 0 42px rgba(16,185,129,.35);
+--fresnel:inset 0 1px 0 rgba(255,255,255,.22),inset 0 -1px 0 rgba(52,211,153,.20),
+inset 1px 0 0 rgba(255,255,255,.05),inset -1px 0 0 rgba(0,0,0,.35)}
+/* volumetric light + particle dust layer (JS-injected, behind content) */
+#cineFx{position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none}
+#cineFx .beam{position:absolute;top:-25%;height:150%;width:38vw;max-width:340px;
+transform:rotate(16deg);transform-origin:top center;mix-blend-mode:screen;opacity:.55;
+background:linear-gradient(90deg,transparent,rgba(52,211,153,.085) 38%,rgba(167,243,208,.15) 50%,rgba(52,211,153,.085) 62%,transparent);
+animation:beamSway 11s ease-in-out infinite alternate;will-change:transform}
+#cineFx .beam.b1{left:6%}#cineFx .beam.b2{left:52%;width:26vw;opacity:.4;animation-duration:14s;animation-delay:-6s}
+@keyframes beamSway{from{transform:rotate(13deg) translateX(-14px)}to{transform:rotate(19deg) translateX(18px)}}
+#cineFx .gi{position:absolute;inset:auto -20% -32% -20%;height:62%;
+background:radial-gradient(55% 100% at 50% 100%,rgba(16,185,129,.20),rgba(16,185,129,.06) 55%,transparent 78%)}
+#cineFx .keylight{position:absolute;inset:0;opacity:0;transition:opacity .4s ease;
+background:radial-gradient(420px 420px at var(--lx,50%) var(--ly,18%),rgba(167,243,208,.10),rgba(52,211,153,.045) 45%,transparent 72%)}
+#cineFx .dust{position:absolute;border-radius:50%;background:radial-gradient(circle,#d1fae5,rgba(52,211,153,.25) 60%,transparent);
+opacity:0;animation:dustFloat linear infinite;will-change:transform,opacity}
+@keyframes dustFloat{0%{transform:translate3d(0,12vh,0);opacity:0}12%{opacity:.65}55%{opacity:.35}
+100%{transform:translate3d(3vw,-78vh,0);opacity:0}}
+/* PBR glass: roughness sheen + normal-map micro grain + fresnel rim + contact shadow */
+.glass{position:relative;
+background:radial-gradient(rgba(255,255,255,.020) 1px,transparent 1.4px) 0 0/7px 7px,
+radial-gradient(rgba(0,0,0,.07) 1px,transparent 1.4px) 3px 4px/7px 7px,var(--sheen);
+box-shadow:0 2px 5px rgba(0,0,0,.55),0 14px 34px rgba(0,0,0,.5),0 34px 64px -28px rgba(16,185,129,.38),
+var(--fresnel),inset 0 -18px 30px -22px rgba(16,185,129,.45)}
+.glass::before{content:"";position:absolute;inset:0;z-index:1;border-radius:inherit;pointer-events:none;
+background:linear-gradient(115deg,transparent 30%,rgba(255,255,255,.075) 44%,rgba(167,243,208,.11) 50%,rgba(255,255,255,.04) 57%,transparent 70%)}
+.glass::after{content:"";position:absolute;inset:0;z-index:1;border-radius:inherit;pointer-events:none;opacity:0;
+transition:opacity .3s ease;
+background:radial-gradient(260px 260px at var(--gx,50%) var(--gy,0%),rgba(209,250,229,.13),rgba(52,211,153,.05) 48%,transparent 72%)}
+@media (hover:hover) and (pointer:fine){.glass:hover::after{opacity:1}}
+.glass:focus-within::after{opacity:.7}
+.sig,.stat{box-shadow:0 2px 5px rgba(0,0,0,.5),0 12px 26px rgba(0,0,0,.42),var(--fresnel),
+inset 0 -14px 24px -20px rgba(16,185,129,.5)}
+/* bloom: emissive elements bleed light like a cinema frame */
+.price{text-shadow:0 3px 14px rgba(0,0,0,.7),0 0 26px rgba(52,211,153,.28)}
+.bigdir{text-shadow:0 3px 14px rgba(0,0,0,.7),var(--bloom)}
+.bigdir.put{text-shadow:0 3px 14px rgba(0,0,0,.7),0 0 6px rgba(251,113,133,.8),0 0 22px rgba(251,77,109,.5)}
+.dot{box-shadow:var(--bloom)}
+.mark{box-shadow:0 6px 16px rgba(0,0,0,.5),var(--bloom),inset 0 1px 0 rgba(255,255,255,.65),inset 0 -2px 4px rgba(2,44,30,.55)}
+.ring{box-shadow:0 10px 26px rgba(0,0,0,.55),0 0 34px -4px rgba(52,211,153,.65),0 0 70px -18px rgba(16,185,129,.8),
+inset 0 2px 3px rgba(255,255,255,.25),inset 0 -3px 6px rgba(0,0,0,.55)}
+.ctbar i{box-shadow:inset 0 1px 0 rgba(255,255,255,.45),var(--bloom)}
+#livecard>button,#catBtn,#loginBtn,#regBtn,#checkBtn,#popBtn{
+box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -3px 0 rgba(2,44,34,.45),inset 0 -14px 22px rgba(2,44,34,.22),
+0 4px 0 #064e3b,0 14px 30px rgba(16,185,129,.42),0 0 38px -6px rgba(52,211,153,.65),0 8px 18px rgba(0,0,0,.45)}
+/* screen-space reflection sweep across primary actions */
+#livecard>button::after,#catBtn::after,#loginBtn::after,#regBtn::after,#checkBtn::after,#popBtn::after{
+content:"";position:absolute;top:0;bottom:0;left:-70%;width:45%;pointer-events:none;transform:skewX(-22deg);
+background:linear-gradient(90deg,transparent,rgba(255,255,255,.34),transparent);transition:left .55s ease}
+@media (hover:hover){#livecard>button:hover::after,#catBtn:hover::after,#loginBtn:hover::after,
+#regBtn:hover::after,#checkBtn:hover::after,#popBtn:hover::after{left:125%}}
+/* chart: GI bounce under the plot + soft emissive edge */
+.chartwrap{border-radius:16px;
+background:radial-gradient(80% 90% at 50% 108%,rgba(16,185,129,.16),transparent 70%);
+box-shadow:inset 0 2px 10px rgba(0,0,0,.5),inset 0 -1px 0 rgba(52,211,153,.22),0 18px 34px -24px rgba(16,185,129,.55)}
+/* nav: floor reflection (SSR) under the dock */
+nav{z-index:30}
+nav::after{content:"";position:absolute;left:6%;right:6%;top:calc(100% + 3px);height:22px;pointer-events:none;
+border-radius:50%;background:radial-gradient(50% 100% at 50% 0%,rgba(52,211,153,.30),transparent 72%)}
+nav button.on b{box-shadow:0 4px 0 #064e3b,0 14px 28px rgba(16,185,129,.6),0 0 34px -4px rgba(52,211,153,.75),
+0 5px 10px rgba(0,0,0,.45),inset 0 2px 0 rgba(255,255,255,.85),inset 0 -5px 9px rgba(2,44,34,.45)}
+header{box-shadow:0 16px 38px rgba(0,0,0,.6),0 1px 0 rgba(52,211,153,.28),inset 0 1px 0 rgba(255,255,255,.16),
+inset 0 -14px 24px -20px rgba(16,185,129,.55)}
+@media (prefers-reduced-motion:reduce){#cineFx{display:none}
+#livecard>button::after,#catBtn::after{transition:none}}
+@media (prefers-reduced-transparency:reduce){#cineFx{display:none}.glass::before,.glass::after{display:none}}
 </style></head><body>
 <header><div class="logo"><div class="mark">BF</div><div><b>LITTLE MATRIX</b><small>BLUE FISH PRIME</small></div></div>
 <span id="plan" class="pill">FREE</span></header>
@@ -741,6 +813,30 @@ async function checker(){if(!list.value.trim()){checkout.innerHTML='<p class="ms
  checkBtn.disabled=false;checkBtn.textContent='Check Result'}
 ckDate.value=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Dhaka'});
 ckDate.max=ckDate.value;
+/* cinematic lighting: volumetric beams + GI bounce + particle dust + pointer key-light.
+   Transform/opacity only, rAF-throttled, skipped on reduced-motion: no lag/freeze. */
+(function(){try{
+ if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+ const fx=document.createElement('div');fx.id='cineFx';fx.setAttribute('aria-hidden','true');
+ fx.innerHTML='<span class="beam b1"></span><span class="beam b2"></span><span class="gi"></span><span class="keylight"></span>';
+ for(let i=0;i<20;i++){const d=document.createElement('i');d.className='dust';
+  const s=2+(i*7)%4;d.style.width=d.style.height=s+'px';
+  d.style.left=((i*47+13)%96)+'%';d.style.top=(58+(i*29)%40)+'%';
+  d.style.animationDuration=(13+(i*11)%15)+'s';d.style.animationDelay=(-((i*17)%20))+'s';
+  fx.appendChild(d)}
+ document.body.prepend(fx);
+ if(matchMedia('(hover:hover) and (pointer:fine)').matches){
+  const key=fx.querySelector('.keylight');let raf=0,px=0,py=0,card=null;
+  addEventListener('pointermove',e=>{px=e.clientX;py=e.clientY;
+   card=e.target.closest?e.target.closest('.glass'):null;
+   if(raf)return;raf=requestAnimationFrame(()=>{raf=0;
+    key.style.opacity='1';
+    fx.style.setProperty('--lx',px+'px');fx.style.setProperty('--ly',py+'px');
+    if(card){const r=card.getBoundingClientRect();
+     card.style.setProperty('--gx',((px-r.left)/r.width*100)+'%');
+     card.style.setProperty('--gy',((py-r.top)/r.height*100)+'%')}})},
+   {passive:true})}
+}catch(e){}})();
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
 enter();
 </script></body></html>

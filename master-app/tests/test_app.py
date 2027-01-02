@@ -103,10 +103,21 @@ else:
     for f in set(cases.values()):assert f in html,f
 sw=open(os.path.join(os.path.dirname(__file__),'..','static','sw.js')).read()
 m=re.search(r'bf-v(\d+)',sw)
-assert m and int(m.group(1))>=8,'SW cache not bumped past bf-v6'
+assert m and int(m.group(1))>=9,'SW cache not bumped past bf-v8'
 for x in ['skipWaiting','clients.claim','caches.delete',"'/api/'",'addAll',"'/'"]:
     assert x in sw,x
 assert 'header sticky alignment fix' in css and 'z-index:40' in flat and 'overflow-x:clip' in flat,'header sticky fix missing'
 assert 'env(safe-area-inset-top' in css,'header safe-area missing'
 print("3D GLASS + ASSETFLAG ORBS + HEADER STICKY + SW OK")
 
+
+# --- cataloger layout overflow fix (right cut / zoomed out) ---
+assert 'cataloger layout overflow fix' in css
+for x in ['grid-template-columns:minmax(0,1fr)','main>*,#app,.page,.glass,.authwrap{min-width:0',
+          '#catCats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr))',
+          '#catAssets{flex-wrap:wrap;overflow-x:hidden!important',
+          '.cat-params{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))',
+          '.row>button.ghost{flex:1 1 0','-webkit-text-size-adjust:100%']:
+    assert x in css,x
+assert 'class="cat-params"' in html and 'grid-template-columns:1fr 1fr 1fr' not in html
+print("CATALOGER LAYOUT OVERFLOW OK")

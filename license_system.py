@@ -53,6 +53,29 @@ ADMIN_SESSION_SECONDS = 12 * 3600
 
 KEY_TYPES = ("private", "public")  # private = 1 IP only, public = many IP
 
+# Browser-tab logo (favicon), same BF mark as the admin sidebar logo.
+# Served as a data URI in every page head and at /favicon.ico so the
+# tab shows the logo instead of the browser's generic globe icon.
+FAVICON_SVG = (
+    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'>"
+    "<defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'>"
+    "<stop offset='0' stop-color='#10b981'/>"
+    "<stop offset='1' stop-color='#06b6d4'/></linearGradient></defs>"
+    "<rect width='64' height='64' rx='14' fill='url(#g)'/>"
+    "<text x='32' y='43' font-family='Arial,sans-serif' font-size='26' "
+    "font-weight='800' fill='#ffffff' text-anchor='middle'>BF</text></svg>")
+FAVICON_LINK = (
+    '<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,'
+    "%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E"
+    "%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E"
+    "%3Cstop offset='0' stop-color='%2310b981'/%3E"
+    "%3Cstop offset='1' stop-color='%2306b6d4'/%3E"
+    "%3C/linearGradient%3E%3C/defs%3E"
+    "%3Crect width='64' height='64' rx='14' fill='url(%23g)'/%3E"
+    "%3Ctext x='32' y='43' font-family='Arial,sans-serif' font-size='26' "
+    "font-weight='800' fill='%23ffffff' text-anchor='middle'%3EBF"
+    "%3C/text%3E%3C/svg%3E\">")
+
 _COLUMNS = (
     "id", "buyer", "key_hash", "key_prefix", "plan_days", "created_at",
     "expires_at", "revoked", "rate_per_min", "daily_limit",
@@ -459,7 +482,7 @@ class LicenseStore:
                 continue
             alerts.append({
                 "id": row["id"], "buyer": row["buyer"],
-                "key": row["key_prefix"] + "••••••••",
+                "key": row["key_prefix"] + "••••",
                 "status": self.status_of(row, now),
                 "days_left": (expires - now).days,
                 "expiry": expires.astimezone(DHAKA).strftime("%d %b %Y"),
@@ -526,7 +549,7 @@ def public_row(row):
     return {
         "id": row["id"],
         "buyer": row["buyer"],
-        "key": row["key_prefix"] + "••••••••",
+        "key": row["key_prefix"] + "••••",
         "plan_days": row["plan_days"],
         "expiry": expires.astimezone(DHAKA).strftime("%d %b %Y")
         if expires else "-",
@@ -625,7 +648,7 @@ border:1px solid var(--border);box-shadow:0 8px 32px rgba(0,0,0,.45)}
 border-color:rgba(16,185,129,.35);
 background:linear-gradient(rgba(255,255,255,.06),rgba(255,255,255,.02))}
 .table-wrap{overflow-x:auto}
-table{width:100%;border-collapse:collapse;min-width:820px}
+table{width:100%;border-collapse:collapse;min-width:0}
 th{color:var(--muted);text-align:left;font-size:12px;letter-spacing:1px;
 padding:12px 8px;border-bottom:1px solid var(--border)}
 td{padding:15px 8px;border-bottom:1px solid rgba(255,255,255,.06);
@@ -697,7 +720,7 @@ margin-top:6px;min-width:90px}
 background:linear-gradient(90deg,#10b981,#34d399)}
 .used-bar.hot span{background:linear-gradient(90deg,#f59e0b,#f43f5e)}
 .expiry-soon{color:#fbbf24;font-weight:700}
-.actions{gap:7px;min-width:330px}
+.actions{gap:7px;min-width:248px}
 .actions form{flex-wrap:nowrap;background:rgba(255,255,255,.035);
 border:1px solid rgba(255,255,255,.07);border-radius:11px;padding:7px}
 .actions form .btn{white-space:nowrap;flex:0 0 auto}
@@ -712,8 +735,37 @@ background:rgba(16,185,129,.92);color:#fff;font-weight:700;
 padding:12px 22px;border-radius:999px;z-index:99;opacity:0;
 transition:transform .3s,opacity .3s;box-shadow:0 12px 34px rgba(0,0,0,.5)}
 .toast.show{transform:translate(-50%,0);opacity:1}
+/* License table fit: stacked Type/Status and Plan/Expiry cells plus
+   compact grid action boxes, so the whole table fits the panel width
+   instead of the Actions boxes being cut in half at the right edge. */
+main{max-width:none;padding:34px 28px}
+.panel{padding:20px}
+.table-wrap{overflow-x:auto;max-width:100%}
+table{min-width:0}
+th{padding:12px 6px;white-space:nowrap}
+td{padding:14px 5px}
+.nowrap{white-space:nowrap}
+.stack{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.pill{padding:5px 9px;font-size:12px}
+.key-cell code{font-size:12.5px}
+.copy-btn{padding:5px 8px}
+.used-bar{min-width:72px}
+.actions{min-width:248px;width:248px}
+.actions form{padding:6px;gap:5px}
+.actions input{width:46px;flex:0 0 46px;padding:7px 6px}
+.actions .btn.small{padding:7px 10px}
+.actions .lab{font-size:10px}
+.actions form.grid2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.actions form.grid2 label{margin:0}
+.actions form.grid2 input{width:100%;flex:none;margin-top:4px}
+.actions form.grid2 .btn{grid-column:1/-1}
+.actions form.type-form{display:grid;grid-template-columns:1fr auto;
+align-items:end;gap:6px}
+.actions form.type-form label{margin:0}
+.actions form.type-form select{width:100%;margin-top:4px;padding:7px 6px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;
 animation:none!important;scroll-behavior:auto!important}}
+@media(max-width:1250px){.side{display:none}}
 @media(max-width:900px){.side{display:none}
 .cards{grid-template-columns:1fr 1fr}form.create{grid-template-columns:1fr}
 main{padding:22px 16px}h1{font-size:28px}table{font-size:13px}}
@@ -723,7 +775,7 @@ main{padding:22px 16px}h1{font-size:28px}table{font-size:13px}}
 def _page(title, body):
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{html.escape(title)}</title><style>{_CSS}</style></head>
+<title>{html.escape(title)}</title>{FAVICON_LINK}<style>{_CSS}</style></head>
 <body><div class="topbar"></div>{body}</body></html>"""
 
 
@@ -784,7 +836,7 @@ def admin_html(store, csrf, new_key=None):
         type_cell = (
             f'<span class="pill {"Expiring" if is_private else "Active"}">'
             f'{"Private · 1 IP" if is_private else "Public · Many IP"}</span>'
-            + (f'<br><span style="color:var(--muted);font-size:12px">'
+            + (f'<span style="color:var(--muted);font-size:12px">'
                f'{html.escape(p["bound_ip"]) if p["bound_ip"] else "IP not bound yet"}'
                f'</span>' if is_private else ""))
         actions = (
@@ -796,24 +848,28 @@ def admin_html(store, csrf, new_key=None):
             f'aria-label="Renew days">'
             f'<button class="btn small primary" type="submit">Renew</button>'
             f'</form>{toggle}</div>'
-            f'<form method="post" action="/admin/keys/{p["id"]}/limits">'
+            f'<form class="grid2" method="post" '
+            f'action="/admin/keys/{p["id"]}/limits">'
             f'<input type="hidden" name="csrf" value="{csrf}">'
-            f'<span class="lab">REQ/MIN</span>'
+            f'<label><span class="lab">REQ/MIN</span>'
             f'<input name="rate_per_min" type="number" min="1" '
             f'value="{p["rate_per_min"]}" aria-label="Requests per minute">'
-            f'<span class="lab">REQ/DAY</span>'
+            f'</label>'
+            f'<label><span class="lab">REQ/DAY</span>'
             f'<input name="daily_limit" type="number" min="1" '
             f'value="{p["daily_limit"]}" aria-label="Requests per day">'
+            f'</label>'
             f'<button class="btn small" type="submit">Save Limits</button>'
             f'</form>'
-            f'<form method="post" action="/admin/keys/{p["id"]}/type">'
-            f'<span class="lab">TYPE</span>'
+            f'<form class="type-form" method="post" '
+            f'action="/admin/keys/{p["id"]}/type">'
             f'<input type="hidden" name="csrf" value="{csrf}">'
+            f'<label><span class="lab">TYPE</span>'
             f'<select name="key_type" aria-label="Key type">'
             f'<option value="private"{" selected" if is_private else ""}>'
             f'Private (1 IP only)</option>'
             f'<option value="public"{" selected" if not is_private else ""}>'
-            f'Public (many IP)</option></select>'
+            f'Public (many IP)</option></select></label>'
             f'<button class="btn small" type="submit">Save Type</button>'
             f'</form>'
             + (f'<form method="post" action="/admin/keys/{p["id"]}/reset_ip" '
@@ -826,16 +882,22 @@ def admin_html(store, csrf, new_key=None):
         used_pct = min(100, round(
             100 * p["requests_today"] / max(1, p["daily_limit"])))
         days_left = p.get("days_left")
+        plan_sub = f'{p["plan_days"]} Days'
         if p["status"] == "Expired":
-            expiry_cell = f'{p["expiry"]}<br><span class="expiry-soon">expired</span>'
+            expiry_cell = (f'<span class="nowrap">{p["expiry"]}</span><br>'
+                           f'<span class="expiry-soon">{plan_sub} · expired</span>')
         elif days_left is not None and days_left <= 7:
-            expiry_cell = (f'{p["expiry"]}<br><span class="expiry-soon">'
-                           f'{max(0, days_left)}d left</span>')
+            expiry_cell = (f'<span class="nowrap">{p["expiry"]}</span><br>'
+                           f'<span class="expiry-soon">'
+                           f'{plan_sub} · {max(0, days_left)}d left</span>')
         elif days_left is not None:
-            expiry_cell = (f'{p["expiry"]}<br><span style="color:var(--muted);'
-                           f'font-size:12px">{days_left}d left</span>')
+            expiry_cell = (f'<span class="nowrap">{p["expiry"]}</span><br>'
+                           f'<span style="color:var(--muted);font-size:12px">'
+                           f'{plan_sub} · {days_left}d left</span>')
         else:
-            expiry_cell = p["expiry"]
+            expiry_cell = (f'<span class="nowrap">{p["expiry"]}</span><br>'
+                           f'<span style="color:var(--muted);font-size:12px">'
+                           f'{plan_sub}</span>')
         rows_html.append(
             f'<tr><td><b>{html.escape(str(p["buyer"]))}</b></td>'
             f'<td><span class="key-cell"><code>{html.escape(p["key"])}</code>'
@@ -843,12 +905,13 @@ def admin_html(store, csrf, new_key=None):
             f'data-copy="{html.escape(p["key"], quote=True)}" '
             f'title="Copy key ID (full key is shown only once at creation)">'
             f'Copy</button></span></td>'
-            f'<td>{type_cell}</td>'
-            f'<td>{p["plan_days"]} Days</td><td>{expiry_cell}</td>'
-            f'<td>{p["requests_today"]:,}/{p["daily_limit"]:,}'
+            f'<td><span class="stack">{type_cell}'
+            f'<span class="pill {p["status"]}">● {p["status"]}</span>'
+            f'</span></td>'
+            f'<td>{expiry_cell}</td>'
+            f'<td class="nowrap">{p["requests_today"]:,}/{p["daily_limit"]:,}'
             f'<div class="used-bar{" hot" if used_pct >= 80 else ""}">'
             f'<span style="width:{used_pct}%"></span></div></td>'
-            f'<td><span class="pill {p["status"]}">● {p["status"]}</span></td>'
             f'<td>{actions}</td></tr>')
     warn = "" if storage_is_persistent() else (
         '<div class="warn">Warning: license storage is not persistent yet. '
@@ -891,7 +954,7 @@ def admin_html(store, csrf, new_key=None):
             f'7 days or already expired — renew before buyers lose access.</p>'
             f'{alert_rows}</div>')
     body_rows = "".join(rows_html) or (
-        '<tr><td colspan="8" style="color:var(--muted)">No keys yet. '
+        '<tr><td colspan="6" style="color:var(--muted)">No keys yet. '
         'Create the first buyer key above.</td></tr>')
     body = f"""<div class="wrap">
 <aside class="side"><div class="brand"><div class="logo">BF</div>
@@ -958,7 +1021,7 @@ def admin_html(store, csrf, new_key=None):
 aria-label="Search keys">
 <button class="btn small" type="button" id="clearSearch">Clear</button></span></div>
 <div class="table-wrap"><table><thead><tr><th>BUYER</th><th>API KEY</th>
-<th>TYPE</th><th>PLAN</th><th>EXPIRY</th><th>USED TODAY</th><th>STATUS</th><th>ACTIONS</th>
+<th>TYPE / STATUS</th><th>PLAN / EXPIRY</th><th>USED TODAY</th><th>ACTIONS</th>
 </tr></thead><tbody id="rows">{body_rows}</tbody></table></div></div>
 <div class="secure" id="secure"><h2 style="margin-top:0">Secure Access</h2>
 <p>No key = no data &nbsp;•&nbsp; Expiry auto-off &nbsp;•&nbsp;

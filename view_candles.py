@@ -1008,7 +1008,7 @@ body{margin:0;color:var(--text);font-family:system-ui,-apple-system,'Segoe UI',s
 .err{color:#fb7185;margin:0 2px 12px;font-size:14px}
 .err:empty{display:none}
 .asset-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;
-  position:sticky;top:8px;z-index:30}
+  position:relative;z-index:1}
 .asset-name{font-size:30px;font-weight:800;font-family:ui-monospace,Menlo,monospace;letter-spacing:.5px;line-height:1.1}
 .asset-date{color:var(--muted);font-size:13px;margin-top:4px}
 .payout-line{color:#4ade80;font-size:13px;font-weight:700;margin-top:4px;font-family:ui-monospace,Menlo,monospace}
@@ -1151,14 +1151,16 @@ button:active,.btn:active{transform:none}
 button:focus-visible,.btn:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
 .stat{background:rgba(255,255,255,.045);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 8px 32px rgba(0,0,0,.45);transition:border-color .2s,transform .2s}
 .stat:hover{border-color:rgba(16,185,129,.4);transform:translateY(-2px)}
+/* Only the Little Matrix header sticks; asset bar scrolls away. */
 .hero{position:sticky;top:8px;z-index:40}
-.controls{position:sticky;top:86px;z-index:39}
+.controls{position:relative;top:auto;z-index:39}
+.asset-head{position:relative;top:auto}
 .asset-head{box-shadow:0 8px 32px rgba(0,0,0,.45),0 0 30px rgba(16,185,129,.06)}
 .panel-title{letter-spacing:1.6px}
 input[type=date]{color-scheme:dark}
-@media(max-width:640px){.hero{position:static}.controls{position:relative;top:auto}
+@media(max-width:640px){.hero{position:sticky;top:4px}.controls{position:relative;top:auto}
  .hero-right{width:100%;justify-content:space-between}.stats{grid-template-columns:1fr 1fr}
- .asset-head{top:4px}.wrap{padding:10px 8px 32px}}
+ .asset-head{position:relative;top:auto}.wrap{padding:10px 8px 32px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
 """
 
@@ -2294,7 +2296,7 @@ def page_html(asset, date_str, assets, rows, error="", tf=15, db_ready=True):
     return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Candles — {html.escape(asset or '')} {html.escape(date_str)}</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230a0a0c'/%3E%3Ctext x='32' y='43' font-family='Arial,sans-serif' font-size='26' font-weight='800' fill='%2310b981' text-anchor='middle'%3ELM%3C/text%3E%3C/svg%3E">
+{lic.FAVICON_LINK}
 <style>{CSS}</style>
 </head><body><div class="topbar"></div><div class="wrap">
 <header class="hero card">
@@ -2662,6 +2664,11 @@ class Handler(BaseHTTPRequestHandler):
         self.do_GET()
 
     def do_GET(self):
+        # Browser-tab logo: public, no gate (browsers fetch it blindly).
+        if urlparse(self.path).path in ("/favicon.ico", "/favicon.svg"):
+            return self._send(
+                lic.FAVICON_SVG, "image/svg+xml",
+                extra={"Cache-Control": "public, max-age=86400"})
         # Password gate: EVERY request (pages + API) when set.
         if not self._authorized():
             return self._send(

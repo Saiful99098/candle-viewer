@@ -269,6 +269,30 @@ class LicenseStoreTest(unittest.TestCase):
             [a["buyer"] for a in self.store.expiry_alerts(7)],
             ["Soon Buyer"])
 
+    def test_favicon_logo_and_table_fit(self):
+        self.store.create_key("Fit Buyer", days=30)
+        for page in (lic.admin_html(self.store, "csrf-test"),
+                     lic.login_html()):
+            self.assertIn('rel="icon"', page)
+            self.assertIn("BF", lic.FAVICON_SVG)
+        page = lic.admin_html(self.store, "csrf-test")
+        # Stacked cells + compact grid actions: table fits the panel,
+        # Actions boxes are not cut in half at the right edge.
+        for marker in ("TYPE / STATUS", "PLAN / EXPIRY",
+                       'class="stack"', 'class="grid2"',
+                       'class="type-form"', "table{min-width:0}",
+                       ".actions{min-width:248px;width:248px}"):
+            self.assertIn(marker, page)
+        self.assertNotIn("min-width:330px", page)
+        import view_candles as vc
+        self.assertIn("/favicon.ico", open(vc.__file__).read())
+        # Viewer: only the Little Matrix header sticks; the asset
+        # search bar and asset head scroll away with the page.
+        self.assertIn(".hero{position:sticky", vc.CSS)
+        self.assertIn(".controls{position:relative;top:auto", vc.CSS)
+        self.assertIn(".asset-head{position:relative;top:auto}", vc.CSS)
+        self.assertNotIn(".controls{position:sticky", vc.CSS)
+
     def test_viewer_premium_polish_css(self):
         import view_candles as vc
         for marker in ("premium polish", "prefers-reduced-motion",

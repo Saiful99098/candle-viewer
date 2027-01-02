@@ -769,12 +769,164 @@ padding:24px 10px;text-align:center;color:#eafff4;width:auto}
 }
 @media (min-width:1024px) and (max-width:1400px){.pctiles{grid-template-columns:repeat(2,1fr)}
 .aidetails{grid-template-columns:1fr auto}}
+
+/* ===== PC PREVIEW FIDELITY PASS (team compare preview vs live screenshot) =====
+   Preview is near-black, thin borders, no green wash, everything fits one
+   screen. Kill cinematic wash on PC, widen sidebar, vh-fit dashboard. */
+@media (min-width:1024px){
+body{background:#030605}
+body::before,body::after,#cineFx{display:none!important}
+.glass{background:linear-gradient(180deg,#0a0e0b,#050807);border:1px solid rgba(255,255,255,.07);
+border-radius:16px;box-shadow:0 10px 30px rgba(0,0,0,.45);backdrop-filter:none;-webkit-backdrop-filter:none;transform:none}
+.glass::before,.glass::after{display:none}
+.glass:hover{transform:none;border-color:rgba(52,211,153,.28)}
+header{background:#030605;border-bottom:1px solid rgba(255,255,255,.05);box-shadow:none;backdrop-filter:none}
+body:has(#bottomnav:not(.hide)) header{margin-left:300px;width:calc(100% - 300px);padding:14px 22px}
+body:has(#bottomnav:not(.hide)) main{margin-left:300px;width:calc(100% - 300px);padding:16px 22px 22px}
+header .logo{left:22px;top:20px;width:256px;gap:13px}
+header .logo .mark{width:52px;height:52px;flex:0 0 52px}
+header .logo b{font-size:19px;letter-spacing:1.4px;color:#fff}
+header .logo small{font-size:10.5px;letter-spacing:4.5px}
+header .logo::after{top:60px;right:4px}
+nav{width:300px;padding:132px 16px 14px;gap:3px;background:#040605;border-right:1px solid rgba(255,255,255,.06);box-shadow:none}
+.pcmenu{min-height:48px;padding:10px 14px;font-size:16px;color:#d7e6dd;border-radius:12px;white-space:nowrap}
+.pcmenu b,.pcmenu.on b{width:36px;height:36px;flex:0 0 36px}
+.pcmenu b svg{width:24px;height:24px;stroke:#cfe8da}
+.pcmenu.on{background:linear-gradient(90deg,rgba(16,185,129,.30),rgba(16,185,129,.08));box-shadow:inset 4px 0 0 #2ee6a8;color:#fff}
+.menubadge{font-size:11.5px;padding:3px 9px}
+.pc-sidefoot{padding-top:14px}
+.enginecard{position:relative;overflow:hidden;background:linear-gradient(135deg,#0a1a11,#050807 70%);border:1px solid rgba(52,211,153,.28);padding:16px 18px}
+.enginecard::after{content:"◆";position:absolute;right:2px;top:6px;font-size:74px;color:rgba(52,211,153,.13);pointer-events:none}
+.enginecard b{font-size:17px;color:#fff}
+.sideuser{margin-top:16px}.sideuser b{color:#fff}
+.copyright{margin-top:12px}
+#topSearch{max-width:720px}
+#topSearch input{height:48px;background:#070908;border:1px solid rgba(255,255,255,.09);font-size:15px;border-radius:12px;box-shadow:none}
+#topLive{background:#070908;border:1px solid rgba(255,255,255,.09);padding:8px 18px;border-radius:12px}
+#topLive i{box-shadow:0 0 0 4px rgba(52,211,153,.18),0 0 10px #34d399}
+.topbell{color:#fff}.topbell i{top:2px;right:2px}
+.topdiv{display:inline-block;width:1px;height:34px;background:rgba(255,255,255,.12)}
+.procard{background:#0a0e0b;border:1px solid rgba(52,211,153,.4);padding:8px 18px;border-radius:12px}
+.procard b{color:#fff;font-size:14px}
+.adminbtn{background:linear-gradient(135deg,#2ee6a8,#10b981);color:#03251a;padding:13px 24px;border-radius:12px;font-size:15px;box-shadow:none}
+.topava{border-radius:50%;border:2px solid rgba(52,211,153,.65);clip-path:none;width:46px;height:46px;flex-basis:46px}
+.sideuser .topava{width:44px;height:44px;flex-basis:44px}
+#dash{gap:16px;grid-template-columns:minmax(0,1.92fr) minmax(380px,.95fr)}
+#chartCard{padding:18px 22px}
+#assetOrb{display:none}
+#asset{font-size:26px;flex:0 1 auto;appearance:none;-webkit-appearance:none;color:#fff}
+#pcFlag{display:inline-flex;margin-left:2px}
+#pcFlag img{width:30px;height:21px;object-fit:cover;border-radius:4px;border:1px solid rgba(255,255,255,.25)}
+.charthead{gap:8px}
+.tf{background:#0a0d0b;border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:4px;box-shadow:none;backdrop-filter:none}
+.tf button{background:transparent;border:0;box-shadow:none;min-height:38px;padding:7px 16px;border-radius:9px;font-size:14px;color:#cfe8da}
+.tf button.on{background:#2ee6a8;color:#03251a}
+.indbtn,.indicon{background:#0a0d0b;border:1px solid rgba(255,255,255,.08);padding:11px 14px;font-size:14px}
+.indbtn{border-radius:12px 0 0 12px;border-right:0;margin-left:6px}
+.indicon{border-radius:0;border-right:0}
+.indicon:last-child{border-radius:0 12px 12px 0;border-right:1px solid rgba(255,255,255,.08)}
+.pcsub{font-size:15px;color:#b9d9ca;margin:4px 0 6px}
+.price{display:inline-block;font-size:30px;color:#fff}
+.chg{display:inline-block;margin-left:12px;font-size:16px;vertical-align:4px}
+.pclive{margin-top:8px;font-size:14px;color:#d7f5e6}
+.livebadge{display:inline-flex;align-items:center;gap:6px;border:1px solid rgba(52,211,153,.45);border-radius:8px;padding:3px 10px;font-weight:800;font-size:12.5px;margin-right:8px;color:#a7f3d0}
+.pcohlc{font-size:14.5px;color:#b9d9ca;line-height:1.8;margin-top:8px}
+.pcohlc b{color:#fff;font-weight:650}
+.ctimer b{font-size:17px}.ctimer small{font-size:9.5px}.ctbar{width:64px}
+.chartwrap{background:#050807;box-shadow:none;border-radius:10px}
+canvas#chart{height:clamp(215px,31dvh,400px)}
+.zoomctl{opacity:0;transition:opacity .2s}
+.chartwrap:hover .zoomctl{opacity:1}
+#livecard{padding:18px 22px}
+.aititle{display:inline-flex;align-items:center;gap:9px;font-size:20px;color:#fff}
+.aiver{display:inline-flex;align-items:center;gap:7px}
+.callcard{padding:20px 22px;margin-top:14px;background:linear-gradient(100deg,rgba(16,185,129,.30),#07120c 75%)}
+.callcard.put{background:linear-gradient(100deg,rgba(225,29,72,.28),#120709 75%)}
+.callcard.wait{background:linear-gradient(100deg,rgba(217,119,6,.24),#100c05 75%)}
+.bigdir{font-size:46px}
+.callmeta{text-align:right;font-size:15px;color:#eafff4;line-height:1.55}
+.callmeta small{color:#b9d9ca;font-size:14px}
+.ring{width:138px;height:138px;flex:0 0 138px}
+.ring i{width:112px;height:112px;background:#070b09}
+.ring b{font-size:34px;color:#fff}
+.ring span{font-size:12px;letter-spacing:.4px;text-transform:none}
+.segbar{height:8px;border-radius:2px;background:repeating-linear-gradient(90deg,rgba(255,255,255,.16) 0 16px,transparent 16px 21px);overflow:visible}
+.segbar i{border-radius:2px;background:repeating-linear-gradient(90deg,#2ee6a8 0 16px,transparent 16px 21px)}
+.segbar.risk i{background:repeating-linear-gradient(90deg,#2ee6a8 0 16px,transparent 16px 21px)}
+.expertsig{display:none!important}
+.nextsig{padding:14px 20px;background:#070908;border:1px solid rgba(255,255,255,.07)}
+.nextsig b{font-size:42px;color:#fff}
+.nextsig .term-bar{display:block;height:6px;margin:4px 0 10px;background:rgba(255,255,255,.12)}
+.aidetails{gap:10px 16px;margin-top:16px;font-size:14.5px}
+.aidetails b{color:#fff}
+.aibtns{grid-template-columns:1.25fr 1fr;gap:14px;margin-top:16px}
+.aibtns button{padding:16px;border-radius:12px;font-size:16px;box-shadow:none}
+.stats{gap:16px}
+.pcstat{padding:16px 20px;text-align:left}
+.pcstat .sticon{width:44px;height:44px;margin-bottom:4px;background:rgba(16,185,129,.14)}
+.pcstat span{font-size:15.5px}
+.pcstat b{font-size:34px;color:#fff}
+.pc-bottom{gap:16px}
+.pchist{padding:16px 22px}
+.pchist b{color:#fff;font-size:17px}
+.histtable{margin-top:8px}
+.histtable td{padding:9px 8px}
+.histtable .rectflag{width:26px;height:18px;object-fit:cover;border-radius:3px;vertical-align:-4px;margin-right:8px;border:1px solid rgba(255,255,255,.22)}
+.tile{padding:18px 10px;gap:7px}
+.tile .tileicon{font-size:40px;filter:none;line-height:1}
+.tile b{font-size:17px;color:#fff}
+}
+@media (min-width:1024px) and (max-height:880px){
+.pcmenu{min-height:42px;padding:7px 14px;font-size:15px}
+nav{padding-top:122px}
+.enginecard{padding:12px 16px}
+canvas#chart{height:clamp(185px,27dvh,300px)}
+.pcstat{padding:12px 18px}.pcstat b{font-size:29px}
+.histtable td{padding:7px 8px}
+.tile{padding:12px 8px}
+.ring{width:116px;height:116px;flex-basis:116px}.ring i{width:94px;height:94px}.ring b{font-size:29px}
+.callcard{padding:15px 20px}.bigdir{font-size:40px}
+.nextsig b{font-size:36px}
+}
+@media (min-width:1024px){
+header .logo{width:266px}
+header .logo b{font-size:17.5px;white-space:nowrap}
+header .logo small{white-space:nowrap}
+.pcmenu b,.pcmenu.on b{background:transparent!important;border:0!important;box-shadow:none!important}
+#asset{flex:0 0 auto}
+#chartCard{padding:16px 22px}
+.pcohlc{line-height:1.65}
+canvas#chart{height:clamp(200px,26dvh,380px)}
+.bigdir{text-shadow:0 2px 10px rgba(0,0,0,.6)}
+.pcstat{display:grid;grid-template-columns:48px 1fr;grid-template-areas:"icon label" "icon value" "icon sub";column-gap:14px;align-items:center;padding:14px 20px;min-height:96px}
+.pcstat .sticon{grid-area:icon;margin:0}
+.pcstat>span:nth-child(2){grid-area:label}
+.pcstat b{grid-area:value;font-size:32px;line-height:1.1}
+.pcstat small{grid-area:sub}
+.pcstat .globe{width:104px;height:104px;opacity:.55}
+.pchist .row{align-items:flex-start}
+.pchist .viewall{flex:0 0 auto;width:auto;margin-left:auto;padding:8px 18px}
+.aidetails{font-size:13.5px}
+.aidetails b{white-space:nowrap}
+.aibtns button{white-space:nowrap;font-size:15px}
+.tile{min-height:150px}
+}
+@media (min-width:1024px) and (max-width:1450px){.indicon{display:none}.indbtn{border-radius:12px;border-right:1px solid rgba(255,255,255,.08)}}
+@media (min-width:1024px) and (max-width:1400px){.aidetails{grid-template-columns:1fr auto 1fr auto}}
+@media (min-width:1024px) and (max-height:880px){canvas#chart{height:clamp(175px,24dvh,280px)}.tile{min-height:118px}}
+@media (min-width:1024px){
+body:has(#bottomnav:not(.hide)) header .logo{left:22px;top:20px;width:268px}
+.logo>div{overflow:visible}
+.aidetails{grid-template-columns:auto 1fr auto 1fr;gap:10px 12px;font-size:13px}
+.pchist .viewall{width:auto!important;flex:0 0 auto!important;margin-left:auto}
+.pcstat .spark{width:96px}
+}
 </style></head><body>
 <header><div class="logo"><div class="mark">BF</div><div><b>LITTLE MATRIX</b><small>BLUE FISH PRIME</small></div></div>
 <div id="topSearch"><span class="sicon">⌕</span><input id="assetSearch" list="assetList" placeholder="Search assets, tools, signals…" autocomplete="off" onkeydown="if(event.key==='Enter')topSearchGo()"><kbd>⌘K</kbd><datalist id="assetList"></datalist></div>
 <span id="topLive"><i></i><span><b>OTC LIVE</b><small>MARKET OPEN</small></span></span>
 <span id="plan" class="pill">FREE</span>
-<button class="pc-only topbell" aria-label="Notifications" onclick="show('term',document.querySelector('.pcmenu[data-p=term]'));terminalScan()">🔔<i></i></button>
+<button class="pc-only topbell" aria-label="Notifications" onclick="show('term',document.querySelector('.pcmenu[data-p=term]'));terminalScan()"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="#eafff4" stroke-width="1.8" stroke-linecap="round"><path d="M6 16v-5a6 6 0 1 1 12 0v5l1.5 3h-15z"/><path d="M10 21a2.2 2.2 0 0 0 4 0"/></svg><i></i></button><span class="pc-only topdiv"></span>
 <div class="pc-only procard"><span class="crown">♛</span><span><b id="pcPlan">FREE</b><small id="pcUserTop">Trader</small></span></div>
 <button class="pc-only adminbtn" onclick="show('prem',document.querySelector('.pcmenu[data-p=prem]'))">＋ Admin</button>
 <span class="pc-only topava" aria-hidden="true"></span><span class="pc-only topchev">⌄</span></header>
@@ -806,12 +958,12 @@ padding:24px 10px;text-align:center;color:#eafff4;width:auto}
 <div class="row" id="greetRow"><div class="greet">Good evening<b id="greetName">Trader</b></div>
 <span class="livepill"><span class="dot"></span>LIVE · Market Open</span></div>
 <div class="glass" id="chartCard">
-<div class="row charthead"><span id="assetOrb" aria-hidden="true"></span><select id="asset" style="width:auto;flex:1;min-width:0" onchange="loadChart()"></select>
+<div class="row charthead"><span id="assetOrb" aria-hidden="true"></span><select id="asset" style="width:auto;flex:1;min-width:0" onchange="loadChart()"></select><span class="pc-only" id="pcFlag" aria-hidden="true"></span>
 <div class="tf"><button class="on" onclick="setTf(1,this)">M1</button><button onclick="setTf(5,this)">M5</button><button onclick="setTf(15,this)">M15</button></div>
 <span class="pc-only indbtn">⌁ Indicators</span><span class="pc-only indicon">⌗</span><span class="pc-only indicon">⛶</span><span class="pc-only indicon">⚙</span></div>
 <div class="pc-only pcsub" id="pcSub">OTC Market</div>
 <div class="row" style="align-items:flex-end"><div><div class="price" id="price">—</div><div class="chg" id="chg"></div>
-<div class="pc-only pclive"><span class="dot"></span> LIVE&nbsp; Tick: <b id="pcTick">—</b></div>
+<div class="pc-only pclive"><span class="livebadge"><span class="dot"></span> LIVE</span> Tick: <b id="pcTick">—</b></div>
 <div class="pc-only pcohlc" id="pcOhlc"></div></div>
 <div class="ctimer" id="candleTimer" aria-label="Candle countdown timer"><b id="ctTime">--:--</b>
 <small id="ctLabel">M1 candle closes</small><span class="ctbar"><i id="ctFill"></i></span></div></div>
@@ -822,7 +974,7 @@ padding:24px 10px;text-align:center;color:#eafff4;width:auto}
 <p id="chartmsg" class="mut"></p></div>
 <div class="glass" id="livecard">
 <div class="row"><span class="livepill"><span class="dot"></span>LIVE SIGNAL</span><span class="mut" id="clock"></span>
-<span class="pc-only aititle">🧠 AI SIGNAL</span><span class="pc-only aiver"><span class="dot"></span> Blue Fish AI v3</span><span class="pc-only aidots">···</span></div>
+<span class="pc-only aititle"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="#34d399" stroke-width="1.7" stroke-linecap="round"><path d="M9 4a3 3 0 0 0-3 3c-1.7.4-3 1.9-3 3.7 0 1 .4 1.9 1 2.6C3.6 14 3 15 3 16.2 3 18.3 4.7 20 6.8 20H9z"/><path d="M15 4a3 3 0 0 1 3 3c1.7.4 3 1.9 3 3.7 0 1-.4 1.9-1 2.6.4.7 1 1.7 1 2.9 0 2.1-1.7 3.8-3.8 3.8H15z"/><path d="M12 4v16M7.5 9.5h3M13.5 14.5h3"/></svg> AI SIGNAL</span><span class="pc-only aiver"><span class="dot"></span> Blue Fish AI v3</span><span class="pc-only aidots">···</span></div>
 <div id="liveout"><p class="mut">Scanning live market…</p></div>
 <button onclick="liveSignal()">SCAN LIVE SIGNAL</button></div>
 <div class="stats">
@@ -831,16 +983,16 @@ padding:24px 10px;text-align:center;color:#eafff4;width:auto}
 <div class="glass stat phstat"><span>Streak</span><b id="stStreak">—</b></div>
 <div class="glass stat pcstat"><span class="sticon">▥</span><span>Win Rate</span><b id="pcWinRate">—</b><small class="call" id="pcWinSub">from signal history</small><svg class="spark" viewBox="0 0 100 34" preserveAspectRatio="none"><path d="M2 30 L18 24 L30 27 L46 16 L60 20 L76 9 L98 4"/></svg></div>
 <div class="glass stat pcstat"><span class="sticon">◎</span><span>Signals Today</span><b id="pcSigToday">—</b><small class="call" id="pcSigSub">live engine</small><svg class="spark" viewBox="0 0 100 34" preserveAspectRatio="none"><path d="M2 31 L20 26 L34 29 L50 18 L66 21 L82 11 L98 6"/></svg></div>
-<div class="glass stat pcstat"><span class="sticon">🌐</span><span>Active Assets</span><b id="pcAssets">92</b><small>OTC Markets</small><span class="globe" aria-hidden="true"></span></div></div>
+<div class="glass stat pcstat"><span class="sticon"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#34d399" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.7 2.6 4 5.7 4 9s-1.3 6.4-4 9c-2.7-2.6-4-5.7-4-9s1.3-6.4 4-9z"/></svg></span><span>Active Assets</span><b id="pcAssets">92</b><small>OTC Markets</small><span class="globe" aria-hidden="true"></span></div></div>
 <div class="pc-bottom" id="pcBottom">
 <div class="glass pchist"><div class="row"><div><b>Signal History</b><small class="mut" style="display:block">Recent AI generated signals</small></div>
 <button class="ghost viewall" onclick="show('term',document.querySelector('.pcmenu[data-p=term]'))">View All</button></div>
 <table class="histtable"><thead><tr><th>ASSET</th><th>TIME</th><th>DIRECTION</th><th>PAYOUT</th><th>RESULT</th></tr></thead>
 <tbody id="pcHistBody"><tr><td colspan="5" class="mut">No signals yet — scan Live Signals to start.</td></tr></tbody></table></div>
 <div class="pctiles">
-<button class="glass tile" onclick="show('cat',document.querySelector('.pcmenu[data-p=cat]'))"><span class="tileicon">🛢</span><b>Cataloger</b><small>Browse all signals →</small></button>
-<button class="glass tile" onclick="show('check',document.querySelector('.pcmenu[data-p=check]'))"><span class="tileicon">🛡</span><b>Checker</b><small>Validate signals →</small></button>
-<button class="glass tile" onclick="show('check',document.querySelector('.pcmenu[data-p=check]'))"><span class="tileicon">▥</span><b>Backtest</b><small>Test strategy →</small></button>
+<button class="glass tile" onclick="show('cat',document.querySelector('.pcmenu[data-p=cat]'))"><span class="tileicon"><svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="#34d399" stroke-width="1.5"><ellipse cx="12" cy="5.5" rx="7" ry="2.8"/><path d="M5 5.5v13c0 1.6 3.1 2.8 7 2.8s7-1.2 7-2.8v-13"/><path d="M5 12c0 1.6 3.1 2.8 7 2.8s7-1.2 7-2.8"/></svg></span><b>Cataloger</b><small>Browse all signals →</small></button>
+<button class="glass tile" onclick="show('check',document.querySelector('.pcmenu[data-p=check]'))"><span class="tileicon"><svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="#34d399" stroke-width="1.5" stroke-linejoin="round"><path d="M12 3.5 5 6v5.5c0 4.4 3 7.4 7 9 4-1.6 7-4.6 7-9V6z"/><path d="m9 11.8 2.2 2.2L15.4 9.6"/></svg></span><b>Checker</b><small>Validate signals →</small></button>
+<button class="glass tile" onclick="show('check',document.querySelector('.pcmenu[data-p=check]'))"><span class="tileicon"><svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linecap="round"><path d="M5 20V11M12 20V4M19 20v-7"/></svg></span><b>Backtest</b><small>Test strategy →</small></button>
 <button class="glass tile" onclick="show('cat',document.querySelector('.pcmenu[data-p=cat]'))"><span class="tileicon aa">Aa</span><b>Formatter</b><small>Clean &amp; export →</small></button>
 </div></div>
 </section>
@@ -1076,7 +1228,12 @@ function assetFlagBadge(a,cls){const parts=assetParts(a);
   :`<span class="flag-orb${/^[A-Z]{2,}$/.test(assetFlags.map[k])?' sym':''}"><i>${assetFlags.map[k]}</i></span>`).join('')
   :'<span class="flag-orb"><i>📊</i></span>';
  return `<span class="asset-flag ${cls||''}" aria-hidden="true">${orbs}</span>`}
-function syncAssetOrb(){const el=document.getElementById('assetOrb');if(el)el.innerHTML=assetFlagBadge(asset.value||'USDMXN_otc')}
+const CURNAME={USD:'US Dollar',EUR:'Euro',GBP:'British Pound',JPY:'Japanese Yen',AUD:'Australian Dollar',CAD:'Canadian Dollar',CHF:'Swiss Franc',NZD:'New Zealand Dollar',CNY:'Chinese Yuan',BRL:'Brazilian Real',BDT:'Bangladeshi Taka',INR:'Indian Rupee',DZD:'Algerian Dinar',COP:'Colombian Peso',PHP:'Philippine Peso',EGP:'Egyptian Pound',MXN:'Mexican Peso',IDR:'Indonesian Rupiah',PKR:'Pakistani Rupee',NGN:'Nigerian Naira',ZAR:'South African Rand',TRY:'Turkish Lira',PLN:'Polish Zloty',SEK:'Swedish Krona',NOK:'Norwegian Krone',DKK:'Danish Krone',HKD:'Hong Kong Dollar',SGD:'Singapore Dollar',KRW:'South Korean Won',THB:'Thai Baht',VND:'Vietnamese Dong',MYR:'Malaysian Ringgit',RUB:'Russian Ruble',UAH:'Ukrainian Hryvnia',ARS:'Argentine Peso',CLP:'Chilean Peso',KES:'Kenyan Shilling',GHS:'Ghanaian Cedi',MAD:'Moroccan Dirham',XAU:'Gold',XAG:'Silver',BTC:'Bitcoin',ETH:'Ethereum',XRP:'Ripple'};
+function fmtP(v){v=+v;if(!isFinite(v))return '—';const a=Math.abs(v);return v.toFixed(a>=1000?2:a>=10?4:5)}
+function rectFlag(a){const parts=assetParts(a);const k=parts[parts.length-1];
+ return FLAG_ISO[k]?'<img class="rectflag" src="https://flagcdn.com/w80/'+FLAG_ISO[k]+'.png" alt="" loading="lazy" onerror="this.remove()">':''}
+function syncAssetOrb(){const el=document.getElementById('assetOrb');if(el)el.innerHTML=assetFlagBadge(asset.value||'USDMXN_otc');
+ const pf=document.getElementById('pcFlag');if(pf)pf.innerHTML=rectFlag(asset.value||'USDMXN_otc')}
 function assetLabelHtml(a,dash,cls){const n=dash?String(a).replace(/_otc$/i,'-OTC'):a;return assetFlagBadge(a,cls)+' '+n}
 function assetLabel(a,dash){const n=dash?String(a).replace(/_otc$/i,'-OTC'):a;
  return assetFlag(a)+' '+n}
@@ -1170,30 +1327,84 @@ function drawChart(){const all=aggregate(lastCandles,tfMin);if(!all.length)retur
  clampView(all.length);
  const end=all.length-viewBack,cs=all.slice(Math.max(0,end-viewCount),end),
  last=all[all.length-1],vlast=cs[cs.length-1],first=cs[0];if(!vlast)return;
- price.textContent=last.close;
- const pc=first?((vlast.close-first.close)/first.close*100):0;
- chg.textContent=(pc>=0?'+':'')+pc.toFixed(2)+'% · '+vlast.time+' · LIVE';
- pcTick.textContent=last.close;
- pcSub.textContent=lastAssetName.replace(/_otc$/i,'')+' — '+( /_otc$/i.test(lastAssetName)?'OTC':'Live')+' Market';
+ price.textContent=fmtP(last.close);
+ const pc=first?((vlast.close-first.close)/first.close*100):0,abs=first?vlast.close-first.close:0;
+ chg.textContent=window.innerWidth>=1024
+  ?(abs>=0?'+':'')+abs.toFixed(Math.abs(last.close)>=10?4:5)+' ('+(pc>=0?'+':'')+pc.toFixed(2)+'%)'
+  :(pc>=0?'+':'')+pc.toFixed(2)+'% · '+vlast.time+' · LIVE';
+ chg.style.color=pc>=0?'':'#fb7185';
+ pcTick.textContent=fmtP(last.close);
+ const _parts=assetParts(lastAssetName);
+ pcSub.textContent=(_parts.length>1&&CURNAME[_parts[0]]&&CURNAME[_parts[1]]
+  ?CURNAME[_parts[0]]+' / '+CURNAME[_parts[1]]
+  :lastAssetName.replace(/_otc$/i,'').replace(/-/g,' '))
+  +' — '+( /_otc$/i.test(lastAssetName)?'OTC':'Live');
  const emaOf=n=>{let e=all[0].close,k=2/(n+1);all.forEach(x=>e=x.close*k+e*(1-k));return e};
- pcOhlc.innerHTML='O '+vlast.open+'&nbsp; H '+vlast.high+'&nbsp; L '+vlast.low+'&nbsp; C <span class="call">'+vlast.close+'</span><br>EMA 20 <span class="call">'+emaOf(20).toFixed(4)+'</span><br>EMA 50 <span style="color:#a78bfa">'+emaOf(50).toFixed(4)+'</span>';
+ pcOhlc.innerHTML='O <b>'+fmtP(vlast.open)+'</b>&nbsp; H <b>'+fmtP(vlast.high)+'</b>&nbsp; L <b>'+fmtP(vlast.low)+'</b>&nbsp; C <span class="call">'+fmtP(vlast.close)+'</span><br>EMA 20 <span class="call">'+fmtP(emaOf(20))+'</span><br>EMA 50 <span style="color:#a78bfa">'+fmtP(emaOf(50))+'</span>';
  chartmsg.innerHTML=assetLabelHtml(lastAssetName,false,'sm')+' · '+lastCandles.length+' live candles · M'+tfMin+
   ' · showing '+cs.length+(viewBack?' · scrolled back '+viewBack:'')+' · pinch / drag to zoom';
- const c=chart.getContext('2d'),W=900,Hh=480;c.clearRect(0,0,W,Hh);
- let hi=Math.max(...cs.map(x=>x.high)),lo=Math.min(...cs.map(x=>x.low)),pad=(hi-lo)*.08||1;hi+=pad;lo-=pad;
- const y=v=>Hh-30-(v-lo)/(hi-lo)*(Hh-60),step=(W-140)/cs.length,bw=Math.max(2,Math.min(16,step*.62));
- c.strokeStyle='rgba(52,211,153,.14)';c.fillStyle='#8fb8a6';c.font='20px system-ui';
- for(let i=0;i<=4;i++){const v=lo+(hi-lo)*i/4;c.beginPath();c.moveTo(0,y(v));c.lineTo(W-110,y(v));c.stroke();
-  c.fillText(v.toFixed(4),W-105,y(v)+6)}
- // EMA over full series, drawn for visible window
- let ema=all[0].close;const emas=all.map(x=>ema=x.close*.18+ema*.82);
- c.strokeStyle='#34d399';c.lineWidth=2;c.beginPath();
- cs.forEach((x,i)=>{const px=14+i*step;i?c.lineTo(px,y(emas[end-cs.length+i])):c.moveTo(px,y(emas[end-cs.length+i]))});
- c.stroke();c.lineWidth=1;
- cs.forEach((x,i)=>{const px=14+i*step;
-  c.strokeStyle=c.fillStyle=x.close>=x.open?'#10b981':'#fb4d6d';
+ const c=chart.getContext('2d');
+ const dpr=Math.min(2,window.devicePixelRatio||1);
+ const cw=chart.clientWidth||900,chh=chart.clientHeight||300;
+ if(chart.width!==Math.round(cw*dpr)||chart.height!==Math.round(chh*dpr)){
+  chart.width=Math.round(cw*dpr);chart.height=Math.round(chh*dpr)}
+ c.setTransform(dpr,0,0,dpr,0,0);
+ const W=cw,Hh=chh;c.clearRect(0,0,W,Hh);
+ const axisW=74,volH=Math.max(30,Math.min(52,Hh*.16)),timeH=22,topPad=8;
+ const plotW=W-axisW-8,plotH=Hh-volH-timeH-topPad;
+ let hi=Math.max(...cs.map(x=>x.high)),lo=Math.min(...cs.map(x=>x.low)),pad=(hi-lo)*.07||1;hi+=pad;lo-=pad;
+ const y=v=>topPad+(hi-v)/(hi-lo)*plotH,step=plotW/cs.length,bw=Math.max(2,Math.min(15,step*.62));
+ const fs=W<560?10:12;
+ c.font=fs+'px system-ui';c.textBaseline='middle';
+ // grid + right price axis (5 labels) + bottom time axis
+ for(let i=0;i<=4;i++){const v=lo+(hi-lo)*i/4,yy=y(v);
+  c.strokeStyle='rgba(255,255,255,.055)';c.beginPath();c.moveTo(0,yy);c.lineTo(plotW,yy);c.stroke();
+  c.fillStyle='#9db8aa';c.fillText(fmtP(v),plotW+8,yy)}
+ const tEvery=Math.max(1,Math.round(cs.length/7));
+ cs.forEach((x,i)=>{if(i%tEvery)return;const px=step/2+i*step;
+  c.strokeStyle='rgba(255,255,255,.04)';c.beginPath();c.moveTo(px,topPad);c.lineTo(px,topPad+plotH);c.stroke();
+  c.fillStyle='#8fa89a';c.fillText(String(x.time||'').slice(0,5),Math.max(0,px-14),Hh-timeH/2)});
+ // activity bars (real candle range; feed has no volume field)
+ const maxR=Math.max(...cs.map(x=>x.high-x.low))||1,volY=topPad+plotH+4;
+ c.strokeStyle='rgba(255,255,255,.08)';c.beginPath();c.moveTo(0,volY-2);c.lineTo(plotW,volY-2);c.stroke();
+ cs.forEach((x,i)=>{const px=step/2+i*step,bh=Math.max(2,(x.high-x.low)/maxR*(volH-8));
+  c.fillStyle=x.close>=x.open?'rgba(16,185,129,.55)':'rgba(244,63,94,.5)';
+  c.fillRect(px-bw/2,volY+volH-6-bh,bw,bh)});
+ c.fillStyle='#8fa89a';c.fillText('Activity',4,volY+9);
+ // EMA 20 (green) + EMA 50 (purple) over full series
+ const emaSeries=n=>{let e=all[0].close;const k=2/(n+1);return all.map(x=>e=x.close*k+e*(1-k))};
+ [['#34d399',emaSeries(20)],['#a78bfa',emaSeries(50)]].forEach(([col,series])=>{
+  c.strokeStyle=col;c.lineWidth=1.6;c.beginPath();
+  cs.forEach((x,i)=>{const px=step/2+i*step,yy=y(series[end-cs.length+i]);
+   i?c.lineTo(px,yy):c.moveTo(px,yy)});c.stroke();c.lineWidth=1});
+ // candles
+ cs.forEach((x,i)=>{const px=step/2+i*step,up=x.close>=x.open;
+  c.strokeStyle=c.fillStyle=up?'#10c98a':'#f43f5e';
   c.beginPath();c.moveTo(px,y(x.high));c.lineTo(px,y(x.low));c.stroke();
-  c.fillRect(px-bw/2,y(Math.max(x.open,x.close)),bw,Math.max(3,Math.abs(y(x.open)-y(x.close))))})}
+  c.fillRect(px-bw/2,y(Math.max(x.open,x.close)),bw,Math.max(2,Math.abs(y(x.open)-y(x.close))))});
+ // dotted last-price line + green/red price tag on axis
+ const ly=y(vlast.close),upLast=vlast.close>=vlast.open;
+ c.strokeStyle=upLast?'rgba(52,211,153,.65)':'rgba(251,113,133,.65)';
+ c.setLineDash([4,4]);c.beginPath();c.moveTo(0,ly);c.lineTo(plotW,ly);c.stroke();c.setLineDash([]);
+ c.fillStyle=upLast?'#10b981':'#e11d48';
+ const tag=fmtP(vlast.close),tw=c.measureText(tag).width+12;
+ c.beginPath();c.roundRect(plotW+2,ly-11,Math.min(axisW-2,tw),22,5);c.fill();
+ c.fillStyle='#fff';c.fillText(tag,plotW+8,ly);
+ // signal entry marker (preview CALL Entry flag) when a live signal exists
+ if(typeof lastLive!=='undefined'&&lastLive&&(lastLive.signal==='CALL'||lastLive.signal==='PUT')
+    &&lastLive.asset===lastAssetName){
+  const dir=lastLive.signal,px=step/2+(cs.length-1)*step;
+  const my=dir==='CALL'?Math.min(Hh-volH-timeH-16,y(vlast.low)+26):Math.max(18,y(vlast.high)-26);
+  c.fillStyle=dir==='CALL'?'#34d399':'#fb7185';
+  c.beginPath();
+  if(dir==='CALL'){c.moveTo(px,my-16);c.lineTo(px-6,my-6);c.lineTo(px+6,my-6)}
+  else{c.moveTo(px,my+16);c.lineTo(px-6,my+6);c.lineTo(px+6,my+6)}
+  c.closePath();c.fill();
+  const lab='⚑ '+dir+' Entry',lw=c.measureText(lab).width+16;
+  c.fillStyle='rgba(10,14,11,.92)';c.strokeStyle='rgba(255,255,255,.18)';
+  c.beginPath();c.roundRect(Math.max(2,px-lw-8),my-11,lw,22,6);c.fill();c.stroke();
+  c.fillStyle='#eafff4';c.fillText(lab,Math.max(10,px-lw),my)}
+}
 // Pinch zoom + drag pan (touch & mouse), wheel zoom, double-tap reset
 (function(){const el=document.getElementById('chart'),ptrs=new Map();
  let startDist=0,startCount=70,startX=0,startBack=0,lastTap=0;
@@ -1239,8 +1450,8 @@ async function liveSignal(){try{const d=await api('/api/live-signal?asset='+enco
  const risk=conf>=80?'LOW':conf>=65?'MEDIUM':'HIGH';
  liveout.innerHTML=`<div class="callcard ${dir.toLowerCase()}"><span class="callarrow">${dir==='CALL'?'⌃':dir==='PUT'?'⌄':'—'}</span>
   <span class="bigdir ${dir.toLowerCase()}">${dir}<small>${dir==='CALL'?'BUY ▲':dir==='PUT'?'SELL ▼':'NO ALIGNMENT'}</small></span>
-  <span class="mut" style="text-align:right">${assetLabelHtml(d.asset)}<br>Entry ${d.price||''}</span></div>
-  <div class="row" style="margin:14px 0;align-items:center"><div class="ring" style="--p:${conf}"><i><span><b>${conf}%</b><span>CONFIDENCE</span></span></i></div>
+  <span class="callmeta">${esc(String(d.asset||'').replace('_otc','_otc'))}<br><small>Entry ${d.price?fmtP(d.price):''}</small></span></div>
+  <div class="row" style="margin:14px 0;align-items:center"><div class="ring" style="--p:${conf}"><i><span><b>${conf}%</b><span>Confidence</span></span></i></div>
   <div style="flex:1;min-width:0"><div class="row"><span class="mut">Payout</span><b>${pay?pay+'%':'—'}</b></div>
   <span class="segbar"><i style="width:${pay}%"></i></span>
   <div class="row"><span class="mut">Risk</span><b class="${risk==='LOW'?'call':''}">${risk}</b></div>
@@ -1250,11 +1461,16 @@ async function liveSignal(){try{const d=await api('/api/live-signal?asset='+enco
   <span class="term-bar"><i id="pcNextFill"></i></span><small><span class="dot"></span> Auto refresh enabled</small></div>
   <div class="pc-only aidetails">
   <span>Timeframe</span><b>M${tfMin}</b><span>Expiry</span><b>${tfMin} min</b>
-  <span>Pattern</span><b>${dir==='WAIT'?'—':dir==='CALL'?'Bullish Momentum':'Bearish Momentum'}</b>
+  <span>Pattern</span><b>${(()=>{const a=lastCandles[lastCandles.length-2],b=lastCandles[lastCandles.length-1];
+   if(a&&b){if(b.close>b.open&&a.close<a.open&&b.close>=a.open&&b.open<=a.close)return 'Bullish Engulfing';
+   if(b.close<b.open&&a.close>a.open&&b.close<=a.open&&b.open>=a.close)return 'Bearish Engulfing'}
+   return dir==='WAIT'?'—':dir==='CALL'?'Bullish':'Bearish'})()}</b>
   <span>Trend</span><b class="${dir==='CALL'?'call':dir==='PUT'?'put':''}">${dir==='CALL'?'Strong Uptrend':dir==='PUT'?'Strong Downtrend':'Sideways'}</b>
-  <span>Score</span><b>${d.score??'—'}</b><span>Momentum</span><b class="${dir==='CALL'?'call':dir==='PUT'?'put':''}">${dir==='CALL'?'↑ Bullish':dir==='PUT'?'↓ Bearish':'Neutral'}</b></div>
+  <span>RSI (14)</span><b>${d.info&&d.info.rsi!=null?d.info.rsi:'—'}</b><span>Momentum</span><b class="${dir==='CALL'?'call':dir==='PUT'?'put':''}">${dir==='CALL'?'↑ Bullish':dir==='PUT'?'↓ Bearish':'Neutral'}</b>
+  <span>Score</span><b>${d.score??'—'}</b><span>Signal</span><b class="${dir==='CALL'?'call':dir==='PUT'?'put':''}">${dir}</b></div>
   <div class="pc-only aibtns"><button onclick="copySignal()">⧉ Copy Signal</button>
-  <button class="ghost" onclick="show('term',document.querySelector('.pcmenu[data-p=term]'));terminalScan()">◉ View Analysis</button></div>`}
+  <button class="ghost" onclick="show('term',document.querySelector('.pcmenu[data-p=term]'));terminalScan()">◉ View Analysis</button></div>`;
+  if(lastCandles.length)drawChart()}
  catch(e){liveout.innerHTML='<p class="msg err">'+friendly(e)+'</p>'}}
 function copySignal(){if(!lastLive)return;const d=lastLive;
  const t=(d.signal||'WAIT')+' '+d.asset+' Entry '+(d.price||'')+' Confidence '+(d.confidence||0)+'% Payout '+(d.payout||'—')+'%';
@@ -1271,7 +1487,7 @@ function syncPc(){const n=document.getElementById('pcNext');
  pcWinRate.textContent=(w+l)?Math.round(100*w/(w+l))+'%':stWin.textContent;
  const body=document.getElementById('pcHistBody');
  if(body&&(typeof termHist!=='undefined')&&termHist.length)
-  body.innerHTML=termHist.slice(0,5).map(x=>`<tr><td>${assetFlagBadge(x.asset)} ${esc(x.asset)}</td><td>${esc(x.entry||'')}</td>
+  body.innerHTML=termHist.slice(0,5).map(x=>`<tr><td>${rectFlag(x.asset)}${esc(String(x.asset).replace(/_otc$/i,'-OTC'))}</td><td>${esc(x.entry||'')}</td>
    <td><span class="tag ${String(x.direction).toLowerCase()}">${x.direction==='CALL'?'⌃':'⌄'} ${esc(x.direction)}</span></td>
    <td>${x.payout?x.payout+'%':'—'}</td>
    <td><span class="tag ${String(x.result||'PENDING').toLowerCase()}">${x.result==='WIN'?'✓ WIN':x.result==='LOSS'?'✕ LOSS':esc(x.result||'PENDING')}</span></td></tr>`).join('')}

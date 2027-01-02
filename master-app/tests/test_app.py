@@ -48,7 +48,7 @@ code,log=req('/api/auth/login','POST',{"username":" Saiful ","password":"secret1
 assert code==200 and log['token'],log
 assert req('/api/auth/register','POST',{"username":"saiful","password":"secret1"})[0]==409
 html=open(os.path.join(os.path.dirname(__file__),'..','static','index.html')).read()
-for x in ['Account Created Successfully','Go to Login','showAuth','doRegister','doLogin','Confirm Password','Login Successful','LIVE SIGNAL','GENERATE SMARTLIST','Overall Performance','bottomnav','CONFIDENCE','candleTimer','updateCandleTimer','candle closes','ctFill']:
+for x in ['Account Created Successfully','Go to Login','showAuth','doRegister','doLogin','Confirm Password','Login Successful','LIVE SIGNAL','GENERATE SMARTLIST','Overall Performance','bottomnav','Confidence','candleTimer','updateCandleTimer','candle closes','ctFill']:
     assert x in html,x
 for x in ['id="catCats"',"setCat('OTC',this)","setCat('FOREX',this)","setCat('CRYPTO',this)",
           'renderCatAssets','toggleAsset','selectedAssets','catCount','skipped_assets']:
@@ -133,7 +133,7 @@ for x in ['.ck-field{display:block;width:100%;min-width:0;max-width:100%}',
 for x in ['id="ckModeLabel"','class="ck-mode"',"setCkMode(1,this)","setCkMode(0,this)",
           'Non-MTG','M1 only','mtg:ckMtg','let ckMtg=1']:
     assert x in html,x
-assert html.count('<svg viewBox="0 0 24 24"')==15,'menu sticker SVG icons missing (5 phone + 10 PC)'
+assert html.count('<svg viewBox="0 0 24 24"')==21,'menu sticker SVG icons missing (5 phone + 10 PC + 6 preview)'
 assert 'nav button b svg{' in css and 'nav button.on b{' in css
 assert '3D sticker' in css
 m=re.search(r'bf-v(\d+)',sw)
@@ -270,3 +270,14 @@ for x in ['Signal Cataloger','SmartList','AI Filter','Live Signals','Candle View
 assert html.count('pcmenu')>=10 and 'class="pcmenu on" data-p="dash"' in html,'PC sidebar must have preview 10 menu items'
 assert '.pc-bottom' in css and '.callcard' in css and '.histtable' in css and '.pctiles' in css
 print("PC PREVIEW SAME-TO-SAME OK")
+
+# --- PC preview fidelity pass (team compare preview vs live screenshot) ---
+for x in ['PC PREVIEW FIDELITY PASS','#cineFx{display:none!important}','width:300px',
+ 'canvas#chart{height:clamp(215px,31dvh,400px)}','id="pcFlag"','CURNAME','Mexican Peso',
+ 'function fmtP','function rectFlag','livebadge','topdiv','Activity','Entry',
+ 'emaSeries(20)','emaSeries(50)','setLineDash','roundRect','RSI (14)','Bullish Engulfing']:
+    assert x in html,x
+assert '🧠 AI SIGNAL' not in html and '🔔' not in html,'emoji icons must be SVG on PC preview'
+m=re.search(r'bf-v(\d+)',open(os.path.join(os.path.dirname(__file__),'..','static','sw.js')).read())
+assert m and int(m.group(1))>=16,'SW cache not bumped past bf-v15'
+print("PC PREVIEW FIDELITY OK")

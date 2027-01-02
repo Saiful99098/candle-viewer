@@ -145,6 +145,31 @@ class H(BaseHTTPRequestHandler):
             return self.send_json({"asset":asset,"live":True,"payout":pay.get("payout"),
                                    "price":candles[-1]["close"] if candles else None,
                                    **engine.live_signal(candles)})
+        if p.path=="/api/terminal":
+            if not self.require(): return
+            asset=q.get("asset",["USDMXN_otc"])[0]
+            try: tf=max(1,min(5,int(q.get("tf",["1"])[0])))
+            except ValueError: tf=1
+            if tf not in (1,2,3,5): tf=1
+            try: candles,_=get_candles(asset)
+            except LiveDataError as e: return self.send_json({"error":str(e)},503)
+            pay=get_payouts().get(asset,{})
+            now=datetime.now(DHAKA)
+            # next tf-aligned candle boundary = entry, expiry = entry+tf
+            slot=(now.hour*60+now.minute)//tf
+            entry_min=(slot+1)*tf
+            entry=now.replace(hour=0,minute=0,second=0,microsecond=0)+timedelta(minutes=entry_min)
+            change=None
+            if len(candles)>60 and candles[-61]["close"]:
+                change=round((candles[-1]["close"]-candles[-61]["close"])
+                             /candles[-61]["close"]*100,2)
+            return self.send_json({"asset":asset,"live":True,"tf":tf,
+                "payout":pay.get("payout"),"change":change,
+                "server_time":now.strftime("%H:%M:%S"),
+                "entry_time":entry.strftime("%H:%M"),
+                "expiry_time":(entry+timedelta(minutes=tf)).strftime("%H:%M"),
+                "seconds_to_entry":max(0,int((entry-now).total_seconds())),
+                **engine.terminal(candles,tf)})
         # static / PWA
         name="index.html" if p.path in ("/","/app") else p.path.lstrip("/")
         f=(ROOT/"static"/name).resolve()

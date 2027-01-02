@@ -158,3 +158,35 @@ assert 'backdrop-filter:blur(40' not in css,'no heavy blur (lag guard)'
 m=re.search(r'bf-v(\d+)',sw)
 assert m and int(m.group(1))>=11,'SW cache not bumped past bf-v10'
 print("CINEMATIC LIGHTING PBR BLOOM VOLUMETRIC OK")
+
+# --- AI TERMINAL: 4 engines + animated flow + agreement gate ---
+def _trend(n=1440,up=True):
+    out=[]
+    for m in range(n):
+        base=1+(m*0.0001 if up else -m*0.0001)
+        o=base;c=base+0.0004 if up else base-0.0004
+        out.append({"time":f"{m//60:02d}:{m%60:02d}","open":o,
+                    "high":max(o,c)+0.0002,"low":min(o,c)-0.0002,"close":c})
+    return out
+for tf in (1,2,3,5):
+    t=engine.terminal(_trend(),tf)
+    assert t["signal"]=="CALL" and t["agree"]>=3 and len(t["engines"])==4,t
+    assert [e["key"] for e in t["engines"]]==["msc","smc","mom","lvl"]
+    assert all(e["signal"] in ("CALL","PUT","WAIT") and e["reason"] for e in t["engines"])
+assert engine.terminal(_trend(up=False))["signal"]=="PUT"
+flat=[{"time":f"{m//60:02d}:{m%60:02d}","open":1,"high":1.0002,"low":0.9998,"close":1}
+      for m in range(240)]
+tf_=engine.terminal(flat)
+assert tf_["signal"]=="WAIT" and tf_["agree"]<3,tf_  # gate never forced
+assert engine.terminal(flat[:10])["signal"]=="WAIT"
+for x in ['id="term"','AI TERMINAL','id="engGrid"','term-ring','term-flow',
+          'animateMotion','flowDash','termSpin','terminalScan()','/api/terminal',
+          'ENG_SKELETON','MSC-C','SMC','Momentum','Levels',
+          'Aligning next','Not financial advice',"show('term',this);terminalScan()",
+          'setTermTf(5,this)','syncTermOrb()']:
+    assert x in html,x
+assert html.count('<animateMotion')==4,'flow dots must run card->ring (up and down)'
+assert '@keyframes flowDash' in css and 'animation:termSpin' in css
+m=re.search(r'bf-v(\d+)',sw)
+assert m and int(m.group(1))>=12,'SW cache not bumped past bf-v11'
+print("AI TERMINAL ENGINES + ANIMATED FLOW OK")

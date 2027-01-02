@@ -27,6 +27,7 @@ def rsi(closes, period=14):
     for i in range(-period,0):
         d=closes[i]-closes[i-1]
         gains+=max(d,0); losses+=max(-d,0)
+    if gains==0 and losses==0: return 50.0
     if losses==0: return 100.0
     rs=(gains/period)/(losses/period)
     return 100-100/(1+rs)
@@ -128,6 +129,139 @@ def cataloger(candles_by_asset_day, assets, winrate=80, gale=1, max_per_hour=6, 
     return {"signals":out,"pool":len(pool),"effective_bar":round(eff,1),"days":days,
             "call":sum(s["direction"]=="CALL" for s in out),
             "put":sum(s["direction"]=="PUT" for s in out),"text":text}
+
+def _clamp(x): return max(-1.0,min(1.0,x))
+def _dir(score,bar=0.22):
+    return "CALL" if score>=bar else ("PUT" if score<=-bar else "WAIT")
+def _eng(key,name,sub,tags,score,reason):
+    score=_clamp(score)
+    return {"key":key,"name":name,"sub":sub,"tags":tags,"signal":_dir(score),
+            "score":round(score,3),"confidence":round(50+abs(score)*46),
+            "reason":reason}
+
+def aggregate_tf(candles,tf):
+    """Resample 1m candles into tf-minute buckets aligned to clock minute."""
+    if tf<=1: return candles
+    out=[];cur=None;bucket=None
+    for c in candles:
+        try: hh,mm=map(int,str(c["time"]).split(":")[:2])
+        except Exception: continue
+        b=(hh*60+mm)//tf
+        if b!=bucket:
+            if cur: out.append(cur)
+            bucket=b;cur=dict(c)
+        else:
+            cur["high"]=max(cur["high"],c["high"]);cur["low"]=min(cur["low"],c["low"])
+            cur["close"]=c["close"]
+    if cur: out.append(cur)
+    return out
+
+def _swings(cs,n=2):
+    hi=[];lo=[]
+    for i in range(n,len(cs)-n):
+        if all(cs[i]["high"]>=cs[j]["high"] for j in range(i-n,i+n+1) if j!=i): hi.append((i,cs[i]["high"]))
+        if all(cs[i]["low"]<=cs[j]["low"] for j in range(i-n,i+n+1) if j!=i): lo.append((i,cs[i]["low"]))
+    return hi,lo
+
+def terminal(candles,tf=1):
+    """AI Terminal: 4 independent engines on live candles + agreement gate.
+    Own implementation of public concepts (MSC-C own method; SMC FVG/OB/BOS;
+    RSI/MFI/BB/ATR momentum; swing S/R + liquidity sweep + EMA levels).
+    Quality gate never forced: final WAIT unless >=3 engines agree."""
+    cs=aggregate_tf(candles,tf)[-240:]
+    if len(cs)<30:
+        return {"signal":"WAIT","agreement":0,"agree":0,"engines":[],
+                "reason":"Not enough live candles yet"}
+    closes=[c["close"] for c in cs];price=closes[-1]
+    rng=(max(c["high"] for c in cs[-60:])-min(c["low"] for c in cs[-60:])) or 1e-12
+    engines=[]
+    # 1) MSC-C Trend — multi-window coherence (15/30/60/120)
+    votes={}
+    for w in (15,30,60,120):
+        seg=closes[-w:] if len(closes)>=w else closes
+        votes[w]=1 if seg[-1]>seg[0] else (-1 if seg[-1]<seg[0] else 0)
+    msc,_info=msc_score(cs)
+    engines.append(_eng("msc","MSC-C","Trend · multi-window coherence",
+        ["15m","30m","60m","120m"],0.65*msc+0.35*(sum(votes.values())/4),
+        "Windows "+" ".join(f"{w}m:{'▲' if v>0 else '▼' if v<0 else '—'}" for w,v in votes.items())))
+    # 2) SMC Structure — FVG + order block + BOS/CHoCH
+    fvg=0.0
+    for i in range(max(2,len(cs)-12),len(cs)):
+        if cs[i]["low"]>cs[i-2]["high"]: fvg+=1   # bullish gap
+        if cs[i]["high"]<cs[i-2]["low"]: fvg-=1   # bearish gap
+    fvg=_clamp(fvg/2)
+    ob=0.0
+    avg_body=sum(abs(c["close"]-c["open"]) for c in cs[-20:])/len(cs[-20:]) or 1e-12
+    for i in range(len(cs)-1,max(0,len(cs)-16),-1):
+        body=abs(cs[i]["close"]-cs[i]["open"])
+        if body>=0.9*avg_body:  # impulse candle; prior opposite candle = OB
+            ob=1.0 if cs[i]["close"]>cs[i]["open"] else -1.0;break
+    hi,lo=_swings(cs)
+    bos=0.0
+    if hi and price>hi[-1][1]: bos=1.0
+    elif lo and price<lo[-1][1]: bos=-1.0
+    elif hi and lo:  # position inside last swing range
+        bos=_clamp(((price-lo[-1][1])/max(hi[-1][1]-lo[-1][1],1e-12)-0.5)*1.2)
+    engines.append(_eng("smc","SMC","Structure · FVG · OB · BOS",
+        ["FVG","OB","BOS","CHoCH"],0.4*fvg+0.3*ob+0.3*bos,
+        f"FVG {'bullish' if fvg>0 else 'bearish' if fvg<0 else 'none'} · OB {'demand' if ob>0 else 'supply' if ob<0 else '—'} · {'BOS up' if bos>=1 else 'BOS down' if bos<=-1 else 'inside range'}"))
+    # 3) Momentum — RSI + MFI + Bollinger position + ATR expansion
+    r=rsi(closes)
+    pos=neg=0.0
+    for i in range(max(1,len(cs)-14),len(cs)):
+        tp=(cs[i]["high"]+cs[i]["low"]+cs[i]["close"])/3
+        ptp=(cs[i-1]["high"]+cs[i-1]["low"]+cs[i-1]["close"])/3
+        flow=tp*max(cs[i]["high"]-cs[i]["low"],1e-12)
+        if tp>ptp: pos+=flow
+        elif tp<ptp: neg+=flow
+    mfi=50.0 if pos==0 and neg==0 else (100.0 if neg==0 else 100-100/(1+pos/neg))
+    mean=sum(closes[-20:])/len(closes[-20:])
+    sd=math.sqrt(sum((x-mean)**2 for x in closes[-20:])/len(closes[-20:])) or 1e-12
+    z=(price-mean)/sd
+    atr=sum(max(cs[i]["high"],cs[i-1]["close"])-min(cs[i]["low"],cs[i-1]["close"])
+            for i in range(len(cs)-14,len(cs)))/14
+    atr_base=sum(max(cs[i]["high"],cs[i-1]["close"])-min(cs[i]["low"],cs[i-1]["close"])
+                 for i in range(max(1,len(cs)-60),len(cs)-14))/max(1,len(cs)-14-max(1,len(cs)-60))
+    mom=_clamp(0.35*_clamp((r-50)/25)+0.35*_clamp((mfi-50)/25)
+               -0.3*_clamp(z/2))  # BB extreme fades
+    if r>72 or mfi>80: mom-=0.25
+    if r<28 or mfi<20: mom+=0.25
+    engines.append(_eng("mom","Momentum","RSI · money flow · volatility",
+        ["RSI","MFI","BB","ATR"],mom,
+        f"RSI {r:.0f} · MFI {mfi:.0f} · BB z {z:+.1f} · ATR {'expanding' if atr>atr_base else 'quiet'}"))
+    # 4) Levels — swing support/resistance + liquidity sweep + EMA
+    lvl=0.0;notes=[]
+    if hi and lo:
+        sup,res=lo[-1][1],hi[-1][1];span=max(res-sup,1e-12)
+        d_sup=(price-sup)/span;d_res=(res-price)/span
+        if d_sup<0.18: lvl+=0.55;notes.append("near support")
+        if d_res<0.18: lvl-=0.55;notes.append("near resistance")
+        # liquidity sweep: wick beyond swing, close back inside (last 3)
+        for c in cs[-3:]:
+            if c["low"]<sup and c["close"]>sup: lvl+=0.5;notes.append("sell-side sweep")
+            if c["high"]>res and c["close"]<res: lvl-=0.5;notes.append("buy-side sweep")
+    e50=ema(closes,50)[-1];e200=ema(closes,min(200,len(closes)))[-1]
+    lvl+=0.3*(1 if price>e50 else -1 if price<e50 else 0)+0.2*(1 if e50>e200 else -1 if e50<e200 else 0)
+    notes.append("above EMA50" if price>e50 else "below EMA50")
+    engines.append(_eng("lvl","Levels","Support · resistance · liquidity",
+        ["Sup","Res","Liq","EMA"],lvl," · ".join(notes)))
+    # agreement gate — never forced
+    calls=sum(e["signal"]=="CALL" for e in engines)
+    puts=sum(e["signal"]=="PUT" for e in engines)
+    agree=max(calls,puts)
+    total=sum(e["score"] for e in engines)
+    weight=sum(abs(e["score"]) for e in engines) or 1
+    agreement=round(abs(total)/weight*100)
+    if agree>=3 and abs(total)/4>=0.22:
+        signal="CALL" if calls>puts else "PUT"
+        confidence=min(96,round(58+agreement*0.38))
+        reason=f"{agree} of 4 engines agree"
+    else:
+        signal="WAIT";confidence=round(40+agreement*0.3)
+        reason="Engines not aligned — waiting for agreement"
+    return {"signal":signal,"confidence":confidence,"agreement":agreement,
+            "agree":agree,"calls":calls,"puts":puts,"engines":engines,
+            "reason":reason,"price":price,"tf":tf}
 
 def check_list(signals, candles_by_asset):
     """signals: [{asset,time,direction}]; candles_by_asset {asset:[candles target day]}

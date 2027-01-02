@@ -133,7 +133,7 @@ for x in ['.ck-field{display:block;width:100%;min-width:0;max-width:100%}',
 for x in ['id="ckModeLabel"','class="ck-mode"',"setCkMode(1,this)","setCkMode(0,this)",
           'Non-MTG','M1 only','mtg:ckMtg','let ckMtg=1']:
     assert x in html,x
-assert html.count('<svg viewBox="0 0 24 24"')==5,'menu sticker SVG icons missing'
+assert html.count('<svg viewBox="0 0 24 24"')==15,'menu sticker SVG icons missing (5 phone + 10 PC)'
 assert 'nav button b svg{' in css and 'nav button.on b{' in css
 assert '3D sticker' in css
 m=re.search(r'bf-v(\d+)',sw)
@@ -218,7 +218,7 @@ print("SIGNAL BAR CONTRAST OK")
 # --- PC full-screen wide layout + Windows flag images + preview sidebar ---
 assert '@media (min-width:900px)' in css and 'max-width:none' in css
 assert 'grid-template-areas:"greet greet" "chart live" "stats live"' in css,'desktop dashboard grid missing'
-assert '@media (min-width:1024px)' in css and 'width:248px' in css,'PC sidebar missing'
+assert '@media (min-width:1024px)' in css and 'width:264px' in css,'PC sidebar missing'
 assert 'body:has(#bottomnav:not(.hide))' in css,'sidebar layout must only apply logged in'
 assert 'id="assetSearch"' in html and 'function topSearchGo()' in html and 'assetList.innerHTML' in html,'topbar search not wired'
 assert 'flagcdn.com/w80/' in html and 'FLAG_ISO' in html,'Windows flag images missing'
@@ -232,7 +232,7 @@ if shutil.which('node'):
     assert badges[2].count('flag-orb')==1 and 'flagcdn.com/w80/us.png' in badges[2],badges[2]
     assert '📊' in badges[3],badges[3]
 m=re.search(r'bf-v(\d+)',open(os.path.join(os.path.dirname(__file__),'..','static','sw.js')).read())
-assert m and int(m.group(1))>=14,'SW cache not bumped past bf-v13'
+assert m and int(m.group(1))>=15,'SW cache not bumped past bf-v14'
 print("PC WIDE LAYOUT + WINDOWS FLAGS OK")
 
 # --- terminal history WIN/LOSS after expiry ---
@@ -260,3 +260,13 @@ assert _srv.judge_terminal(_m5,'17:05',5,'CALL',_now)=={"result":"WIN","stage":"
 for x in ['id="termHist"','Signal History','bf_term_history','/api/terminal-result','addTermHist(d)','pollTermHist']:
     assert x in html,x
 print("TERMINAL HISTORY WIN/LOSS OK")
+
+# --- PC dashboard same-to-same as website preview ---
+for x in ['Signal Cataloger','SmartList','AI Filter','Live Signals','Candle Viewer','API Keys','Settings',
+ 'OTC LIVE','MARKET OPEN','Blue Fish Engine','AI v3 Optimized','AI SIGNAL','Blue Fish AI v3',
+ 'Next Signal In','Copy Signal','View Analysis','Active Assets','Signal History','Cataloger',
+ 'Backtest','Formatter','pcHistBody','syncPc','copySignal','EMA 20','EMA 50','Indicators']:
+    assert x in html,x
+assert html.count('pcmenu')>=10 and 'class="pcmenu on" data-p="dash"' in html,'PC sidebar must have preview 10 menu items'
+assert '.pc-bottom' in css and '.callcard' in css and '.histtable' in css and '.pctiles' in css
+print("PC PREVIEW SAME-TO-SAME OK")

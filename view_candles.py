@@ -2282,6 +2282,7 @@ def page_html(asset, date_str, assets, rows, error="", tf=15, db_ready=True):
   <div class="hero-right">
     <div id="clock" class="clock">--:--:-- Dhaka</div>
     <span id="autoPill" class="auto-pill on">AUTO ON</span>
+    {'<a class="btn ghost" href="/admin" style="text-decoration:none">Admin</a>' if lic.license_enabled() else ''}
   </div>
 </header>
 <div class="ticker-wrap card"><div id="tickerTrack" class="ticker-track"><span class="tick-item">Loading ticker…</span></div></div>
@@ -2462,6 +2463,20 @@ class Handler(BaseHTTPRequestHandler):
                 return part[len(name) + 1:]
         return ""
 
+    def _client_ip(self):
+        """Real client IP behind Coolify/Traefik. Traefik appends the
+        connecting IP to X-Forwarded-For, so the LAST entry is the one
+        the proxy saw — earlier entries can be spoofed by the client.
+        Direct/local requests fall back to the socket address."""
+        xff = self.headers.get("X-Forwarded-For", "")
+        parts = [x.strip() for x in xff.split(",") if x.strip()]
+        if parts:
+            return parts[-1]
+        real = self.headers.get("X-Real-IP", "").strip()
+        if real:
+            return real
+        return self.client_address[0] if self.client_address else ""
+
     def _is_admin(self):
         return lic.license_enabled() and lic.valid_admin_cookie(
             self._cookie(lic.ADMIN_COOKIE))
@@ -2487,7 +2502,8 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/license/me":
                 return True  # handled in dispatch, reports its own status
             row, err = lic.get_store().authenticate(
-                self._request_api_key(parsed))
+                self._request_api_key(parsed),
+                client_ip=self._client_ip())
             if err:
                 code = 429 if "limit" in err["error"] else (
                     401 if err["error"] in ("api_key_required",
@@ -2497,7 +2513,8 @@ class Handler(BaseHTTPRequestHandler):
             return True
         if path == "/":
             row, err = lic.get_store().authenticate(
-                self._request_api_key(parsed), count_request=False)
+                self._request_api_key(parsed), count_request=False,
+                client_ip=self._client_ip())
             if err:
                 self._send(lic.login_html(), code=401)
                 return False
@@ -2527,8 +2544,12 @@ class Handler(BaseHTTPRequestHandler):
                 "LICENSE_ADMIN_PASSWORD in Coolify, then redeploy.</p>",
                 code=503)
         if path == "/admin/logout":
+            # Land on /login so the admin login option is right there
+            # again (root would open the viewer on a buyer-key cookie
+            # and hide it).
             return self._redirect(
-                "/", f"{lic.ADMIN_COOKIE}=; Path=/; Max-Age=0; HttpOnly")
+                "/login",
+                f"{lic.ADMIN_COOKIE}=; Path=/; Max-Age=0; HttpOnly")
         if not self._is_admin():
             return self._send(lic.login_html(), code=401)
         store = lic.get_store()
@@ -2545,7 +2566,8 @@ class Handler(BaseHTTPRequestHandler):
             body = self._read_body()
             if path == "/login":
                 row, err = lic.get_store().authenticate(
-                    body.get("api_key", ""), count_request=False)
+                    body.get("api_key", ""), count_request=False,
+                    client_ip=self._client_ip())
                 if err:
                     return self._send(lic.login_html(err["message"]), code=401)
                 return self._redirect(
@@ -2572,7 +2594,8 @@ class Handler(BaseHTTPRequestHandler):
                     raw, row = store.create_key(
                         body.get("buyer", ""), int(body.get("days") or 30),
                         int(body.get("rate_per_min") or 60),
-                        int(body.get("daily_limit") or 10000))
+                        int(body.get("daily_limit") or 10000),
+                        key_type=body.get("key_type", "public"))
                     # Show once, in this response only — never in a URL,
                     # never stored, never logged.
                     return self._send(lic.admin_html(store, csrf, new_key=raw))
@@ -2585,6 +2608,11 @@ class Handler(BaseHTTPRequestHandler):
                         row = store.set_revoked(key_id, True)
                     elif action == "reactivate":
                         row = store.set_revoked(key_id, False)
+                    elif action == "type":
+                        row = store.set_key_type(
+                            key_id, body.get("key_type", "public"))
+                    elif action == "reset_ip":
+                        row = store.reset_bound_ip(key_id)
                     elif action == "limits":
                         row = store.set_limits(
                             key_id, int(body.get("rate_per_min") or 60),
@@ -2593,6 +2621,12 @@ class Handler(BaseHTTPRequestHandler):
                         return self._send_json({"ok": False, "error": "unknown_action"}, code=404)
                     if not row:
                         return self._send_json({"ok": False, "error": "key_not_found"}, code=404)
+                    # Admin page buttons are plain forms (no JS needed):
+                    # a form post goes back to the panel, a JSON call
+                    # keeps getting JSON.
+                    if "application/json" not in self.headers.get(
+                            "Content-Type", ""):
+                        return self._redirect("/admin#keys")
                     return self._send_json({"ok": True, "key": lic.public_row(row)})
             return self._send_json({"ok": False, "error": "unknown endpoint"}, code=404)
         except Exception as e:
@@ -2619,9 +2653,14 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/admin" or path.startswith("/admin/"):
                 return self._admin_dispatch(parsed, path)
             if path == "/login":
-                if not lic.license_enabled() or self._is_admin():
+                if not lic.license_enabled():
                     return self._redirect("/")
-                return self._send(lic.login_html())
+                # Always show the page (admin option included) — even
+                # when already logged in as admin, where it becomes
+                # Open Admin Panel + Logout instead of redirecting to
+                # the viewer and hiding the way back.
+                return self._send(
+                    lic.login_html(is_admin=self._is_admin()))
             if not self._license_gate(parsed, path):
                 return
             self._dispatch(parsed, path)
@@ -2678,7 +2717,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/license/me":
             if not lic.license_enabled():
                 return self._send_json({"ok": True, "license_system": "off"})
-            row, err = lic.get_store().authenticate(self._request_api_key(parsed), count_request=False)
+            row, err = lic.get_store().authenticate(self._request_api_key(parsed), count_request=False, client_ip=self._client_ip())
             if err:
                 return self._send_json({"ok": False, **err}, code=403)
             return self._send_json({"ok": True, "key": lic.public_row(row)})

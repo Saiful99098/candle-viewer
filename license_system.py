@@ -51,11 +51,19 @@ ADMIN_COOKIE = "bfp_admin"
 KEY_COOKIE = "bfp_api_key"
 ADMIN_SESSION_SECONDS = 12 * 3600
 
+KEY_TYPES = ("private", "public")  # private = 1 IP only, public = many IP
+
 _COLUMNS = (
     "id", "buyer", "key_hash", "key_prefix", "plan_days", "created_at",
     "expires_at", "revoked", "rate_per_min", "daily_limit",
     "requests_today", "requests_day", "total_requests", "last_used_at",
+    "key_type", "bound_ip",
 )
+
+
+def normalize_key_type(value):
+    value = str(value or "").strip().lower()
+    return value if value in KEY_TYPES else "public"
 
 
 def _now() -> datetime:
@@ -158,9 +166,34 @@ class LicenseStore:
                         requests_today INTEGER NOT NULL DEFAULT 0,
                         requests_day TEXT NOT NULL DEFAULT '',
                         total_requests INTEGER NOT NULL DEFAULT 0,
-                        last_used_at TEXT
+                        last_used_at TEXT,
+                        key_type TEXT NOT NULL DEFAULT 'public',
+                        bound_ip TEXT NOT NULL DEFAULT ''
                     )""")
                 cur.close()
+                # Migrate a table created before key types existed.
+                # Existing keys become 'public' (many IP) so nobody
+                # already using a key gets locked out by the upgrade.
+                if self.database_url:
+                    cur = self._run(
+                        conn,
+                        "SELECT column_name FROM information_schema.columns "
+                        "WHERE table_name='api_licenses'")
+                    existing = {r[0] for r in cur.fetchall()}
+                    cur.close()
+                else:
+                    cur = self._run(conn, "PRAGMA table_info(api_licenses)")
+                    existing = {r[1] for r in cur.fetchall()}
+                    cur.close()
+                for col, ddl in (
+                        ("key_type",
+                         "TEXT NOT NULL DEFAULT 'public'"),
+                        ("bound_ip", "TEXT NOT NULL DEFAULT ''")):
+                    if col not in existing:
+                        cur = self._run(
+                            conn,
+                            f"ALTER TABLE api_licenses ADD COLUMN {col} {ddl}")
+                        cur.close()
                 conn.commit()
             finally:
                 conn.close()
@@ -196,11 +229,13 @@ class LicenseStore:
                 conn.close()
 
     # -- CRUD ----------------------------------------------------------
-    def create_key(self, buyer, days=30, rate_per_min=60, daily_limit=10000):
+    def create_key(self, buyer, days=30, rate_per_min=60, daily_limit=10000,
+                   key_type="public"):
         buyer = str(buyer or "").strip()[:80] or "Buyer"
         days = max(1, min(3650, int(days)))
         rate_per_min = max(1, min(100000, int(rate_per_min)))
         daily_limit = max(1, min(100000000, int(daily_limit)))
+        key_type = normalize_key_type(key_type)
         raw = KEY_PREFIX + secrets.token_urlsafe(24)
         now = _now()
         expires = now + timedelta(days=days)
@@ -208,10 +243,10 @@ class LicenseStore:
         self._exec(
             f"""INSERT INTO api_licenses
                 (buyer, key_hash, key_prefix, plan_days, created_at,
-                 expires_at, revoked, rate_per_min, daily_limit)
-                VALUES ({ph},{ph},{ph},{ph},{ph},{ph},0,{ph},{ph})""",
+                 expires_at, revoked, rate_per_min, daily_limit, key_type)
+                VALUES ({ph},{ph},{ph},{ph},{ph},{ph},0,{ph},{ph},{ph})""",
             (buyer, hash_key(raw), raw[:len(KEY_PREFIX) + 3], days,
-             _iso(now), _iso(expires), rate_per_min, daily_limit))
+             _iso(now), _iso(expires), rate_per_min, daily_limit, key_type))
         row = self._by_hash(hash_key(raw))
         return raw, row
 
@@ -259,6 +294,29 @@ class LicenseStore:
              int(key_id)))
         return self.get(key_id)
 
+    def set_key_type(self, key_id, key_type):
+        """Admin switches a key private<->public. Going public clears
+        the bound IP; going private leaves it unbound until first use
+        (or keeps an existing binding)."""
+        key_type = normalize_key_type(key_type)
+        ph = self._ph
+        if key_type == "public":
+            self._exec(
+                f"UPDATE api_licenses SET key_type={ph}, bound_ip='' "
+                f"WHERE id={ph}", (key_type, int(key_id)))
+        else:
+            self._exec(
+                f"UPDATE api_licenses SET key_type={ph} WHERE id={ph}",
+                (key_type, int(key_id)))
+        return self.get(key_id)
+
+    def reset_bound_ip(self, key_id):
+        """Unbind a private key so the next IP it is used from binds."""
+        self._exec(
+            f"UPDATE api_licenses SET bound_ip='' WHERE id={self._ph}",
+            (int(key_id),))
+        return self.get(key_id)
+
     # -- auth + limits ---------------------------------------------------
     @staticmethod
     def status_of(row, now=None):
@@ -272,7 +330,7 @@ class LicenseStore:
             return "Expiring"
         return "Active"
 
-    def authenticate(self, raw_key, count_request=True):
+    def authenticate(self, raw_key, count_request=True, client_ip=None):
         """Return (row, error_dict). error_dict None means allowed."""
         raw_key = str(raw_key or "").strip()
         if not raw_key:
@@ -290,6 +348,33 @@ class LicenseStore:
             return row, {"error": "api_key_expired",
                          "message": "This API key has expired. "
                                     "Contact @LittleMatrix to renew."}
+        # Private key = 1 IP only. First use binds that IP; any other
+        # IP is refused until the admin resets the binding. Public
+        # keys work from many IPs. No client_ip (internal call) skips
+        # the check and never binds.
+        if normalize_key_type(row.get("key_type")) == "private":
+            client_ip = str(client_ip or "").strip()
+            bound_ip = str(row.get("bound_ip") or "").strip()
+            if client_ip and not bound_ip:
+                # Bind atomically: only the first writer wins, so two
+                # IPs racing on a fresh key cannot both get in.
+                changed = self._exec(
+                    f"UPDATE api_licenses SET bound_ip={self._ph} "
+                    f"WHERE id={self._ph} AND (bound_ip='' OR bound_ip IS NULL)",
+                    (client_ip, row["id"]))
+                if changed:
+                    row["bound_ip"] = client_ip
+                    bound_ip = client_ip
+                else:
+                    fresh = self.get(row["id"]) or row
+                    bound_ip = str(fresh.get("bound_ip") or "").strip()
+                    row["bound_ip"] = bound_ip
+            if client_ip and bound_ip and client_ip != bound_ip:
+                return row, {
+                    "error": "api_key_ip_mismatch",
+                    "message": "This is a private API key and it is locked "
+                               "to another IP address. Contact "
+                               "@LittleMatrix to reset the IP."}
         if not count_request:
             return row, None
         # Per-minute sliding window (single container; resets on restart,
@@ -393,81 +478,177 @@ def public_row(row):
         "requests_today": row["requests_today"],
         "total_requests": row["total_requests"],
         "last_used_at": row.get("last_used_at"),
+        "key_type": normalize_key_type(row.get("key_type")),
+        "bound_ip": str(row.get("bound_ip") or ""),
     }
 
 
 # -- pages ---------------------------------------------------------------
+# Dark glass theme matching the candle viewer (view_candles.CSS):
+# deep-black #0a0a0c, emerald #10b981/#34d399, frosted-glass cards and
+# buttons (translucent white + backdrop blur + thin light border).
 _CSS = """
-*{box-sizing:border-box}body{margin:0;background:#05070a;color:#e8edf5;
-font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
-a{color:#4da3ff}.wrap{display:flex;min-height:100vh}
-.side{width:250px;background:#0a0e14;border-right:1px solid #1b2432;
-padding:28px 20px;display:flex;flex-direction:column;gap:8px}
+:root{--bg:#0a0a0c;--panel:#141417;--panel2:#1d1d22;
+--border:rgba(255,255,255,.09);--text:#edeef2;--muted:#9a9ca8;
+--emerald:#10b981;--cyan:#34d399;--green:#22c55e;--red:#f43f5e;
+--amber:#f59e0b}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;color:var(--text);
+font-family:system-ui,-apple-system,'Segoe UI',sans-serif;
+background:radial-gradient(900px 320px at 50% -80px,
+rgba(16,185,129,.16),transparent 70%),var(--bg);
+background-attachment:fixed}
+a{color:#6ee7b7}
+.topbar{height:4px;background:linear-gradient(90deg,transparent,
+#10b981,#34d399,transparent)}
+.wrap{display:flex;min-height:100vh;align-items:stretch}
+.side{width:250px;flex:0 0 250px;padding:28px 20px;display:flex;
+flex-direction:column;gap:8px;position:sticky;top:0;height:100vh;
+background:rgba(255,255,255,.045);
+-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+border-right:1px solid var(--border);
+box-shadow:0 8px 32px rgba(0,0,0,.45)}
 .brand{display:flex;gap:12px;align-items:center;margin-bottom:34px}
-.logo{width:52px;height:52px;border-radius:50%;background:#0b7bff;
-display:flex;align-items:center;justify-content:center;font-weight:800}
+.logo{width:52px;height:52px;border-radius:12px;display:flex;
+align-items:center;justify-content:center;font-weight:800;font-size:17px;
+color:#fff;background:linear-gradient(135deg,var(--emerald),var(--cyan))}
 .brand b{font-size:19px;letter-spacing:.4px}.brand span{display:block;
-color:#8fa1b8;font-size:13px;font-weight:500}
-.nav{padding:13px 16px;border-radius:10px;color:#aebdd2;text-decoration:none}
-.nav.on{background:#0b7bff;color:#fff;font-weight:700}
-.side .foot{margin-top:auto;color:#71829a;font-size:13px}
-main{flex:1;padding:34px 38px;max-width:1280px}
-h1{margin:0;font-size:36px}.sub{color:#8fa1b8;margin:8px 0 26px}
-.top{display:flex;justify-content:space-between;align-items:start;gap:16px}
-.btn{background:#0b7bff;color:#fff;border:0;border-radius:10px;
-padding:13px 22px;font-weight:700;cursor:pointer;font-size:15px}
-.btn.ghost{background:#141b27;color:#dbe6f5;border:1px solid #263449}
+color:var(--muted);font-size:13px;font-weight:500;letter-spacing:1px}
+.nav{padding:13px 16px;border-radius:10px;color:var(--muted);
+text-decoration:none;font-weight:600}
+.nav:hover{background:rgba(255,255,255,.07);color:var(--text)}
+.nav.on{background:linear-gradient(135deg,var(--emerald),var(--cyan));
+color:#fff;font-weight:700}
+.side .foot{margin-top:auto;color:var(--muted);font-size:13px}
+main{flex:1;padding:34px 38px;max-width:1280px;min-width:0}
+h1{margin:0;font-size:36px}.sub{color:var(--muted);margin:8px 0 26px}
+.top{display:flex;justify-content:space-between;align-items:start;
+gap:16px;flex-wrap:wrap}
+.topnav{display:flex;gap:8px;flex-wrap:wrap;align-items:center;
+padding:10px 12px;margin-bottom:22px;border-radius:16px;
+background:rgba(255,255,255,.045);
+-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+border:1px solid var(--border);box-shadow:0 8px 32px rgba(0,0,0,.45);
+position:sticky;top:8px;z-index:50}
+.topnav .spacer{flex:1}
+.btn{display:inline-block;text-decoration:none;text-align:center;
+background:rgba(255,255,255,.07);
+-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
+border:1px solid rgba(255,255,255,.14);color:var(--text);
+border-radius:10px;padding:11px 22px;font-weight:700;cursor:pointer;
+font-size:15px;font-family:inherit;
+box-shadow:0 4px 16px rgba(0,0,0,.35),
+inset 0 1px 0 rgba(255,255,255,.08),0 0 18px rgba(16,185,129,.10)}
+.btn:hover{background:rgba(255,255,255,.12);
+border-color:rgba(16,185,129,.55)}
+.btn.primary{background:linear-gradient(135deg,var(--emerald),var(--cyan));
+border-color:transparent;color:#fff}
+.btn.primary:hover{filter:brightness(1.08)}
 .btn.small{padding:7px 12px;font-size:13px;border-radius:8px}
-.btn.danger{background:#3a1420;color:#ff7b8a;border:1px solid #5c1f30}
-.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;margin-bottom:24px}
-.card{background:#10151f;border:1px solid #1d2738;border-radius:16px;padding:20px}
-.card .lab{color:#8fa1b8}.card .num{font-size:38px;font-weight:800;margin:6px 0}
-.card .hint{color:#22c98d;font-size:13px}
-.panel{background:#10151f;border:1px solid #1d2738;border-radius:16px;
-padding:24px;margin-bottom:22px}
-table{width:100%;border-collapse:collapse}th{color:#71829a;text-align:left;
-font-size:12px;letter-spacing:1px;padding:12px 8px;border-bottom:1px solid #263449}
-td{padding:15px 8px;border-bottom:1px solid #1b2432;vertical-align:middle}
-.pill{display:inline-block;padding:5px 12px;border-radius:999px;font-weight:700;font-size:13px}
-.Active{background:#06351f;color:#2ee6a8}.Expiring{background:#3a2a05;color:#ffb020}
-.Revoked,.Expired{background:#3a1420;color:#ff7b8a}
-input,select{background:#0a0f17;border:1px solid #263449;color:#e8edf5;
-border-radius:9px;padding:11px 13px;font-size:14px}
-form.create{display:grid;grid-template-columns:2fr 1fr 1fr 1fr auto;gap:12px}
-label{font-size:12px;color:#8fa1b8;display:block;margin-bottom:6px}
-.secure{background:#0a1a29;border:1px solid #14507e;border-radius:16px;padding:22px}
-.warn{background:#3a2a05;border:1px solid #7a5a10;color:#ffd27a;
-border-radius:12px;padding:14px 18px;margin-bottom:20px}
-.keybox{background:#06351f;border:1px solid #0d6b41;border-radius:12px;
+.btn.danger{color:#fb7185}
+.btn.danger:hover{border-color:rgba(244,63,94,.6);
+background:rgba(244,63,94,.12)}
+.btn:focus-visible,input:focus-visible{outline:2px solid var(--cyan);
+outline-offset:2px}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;
+margin-bottom:24px}
+.card,.panel,.secure{border-radius:16px;
+background:rgba(255,255,255,.045);
+-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+border:1px solid var(--border);box-shadow:0 8px 32px rgba(0,0,0,.45)}
+.card{padding:20px}
+.card .lab{color:var(--muted)}
+.card .num{font-size:38px;font-weight:800;margin:6px 0}
+.card .hint{color:#4ade80;font-size:13px}
+.panel{padding:24px;margin-bottom:22px;scroll-margin-top:84px}
+.secure{padding:22px;scroll-margin-top:84px;
+border-color:rgba(16,185,129,.35);
+background:linear-gradient(rgba(255,255,255,.06),rgba(255,255,255,.02))}
+.table-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:820px}
+th{color:var(--muted);text-align:left;font-size:12px;letter-spacing:1px;
+padding:12px 8px;border-bottom:1px solid var(--border)}
+td{padding:15px 8px;border-bottom:1px solid rgba(255,255,255,.06);
+vertical-align:middle}
+tbody tr:nth-child(even){background:rgba(255,255,255,.02)}
+tbody tr:hover{background:rgba(16,185,129,.08)}
+.pill{display:inline-block;padding:5px 12px;border-radius:999px;
+font-weight:700;font-size:13px;white-space:nowrap}
+.Active{background:rgba(34,197,94,.18);color:#4ade80}
+.Expiring{background:rgba(245,158,11,.18);color:#fbbf24}
+.Revoked,.Expired{background:rgba(244,63,94,.18);color:#fb7185}
+input,select{background:#17171b;border:1px solid var(--border);
+color:var(--text);border-radius:10px;padding:11px 12px;font-size:14px;
+font-family:inherit;outline:none}
+input:focus,select:focus{border-color:var(--cyan)}
+form.create{display:grid;grid-template-columns:2fr 1fr 1fr 1fr 1.5fr auto;gap:12px}
+form.create input,form.create select{width:100%}
+label{font-size:12px;color:var(--muted);display:block;margin-bottom:6px;
+letter-spacing:.5px}
+.actions{display:flex;flex-direction:column;gap:8px;min-width:250px}
+.actions form{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.actions input{width:74px;padding:7px 8px;font-size:13px}
+.actions select{padding:7px 8px;font-size:13px}
+.actions .lab{color:var(--muted);font-size:11px;letter-spacing:.5px}
+.warn{background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.45);
+color:#fcd34d;border-radius:12px;padding:14px 18px;margin-bottom:20px}
+.keybox{background:rgba(34,197,94,.10);
+border:1px solid rgba(34,197,94,.45);border-radius:12px;
 padding:16px 18px;margin-bottom:20px;word-break:break-all}
-.center{max-width:430px;margin:9vh auto;padding:0 18px}
+.keybox code{font-size:15px;color:#a7f3d0}
+.center{max-width:430px;margin:7vh auto;padding:0 18px 40px}
 .center .panel{padding:30px}.center input{width:100%;margin-bottom:14px}
-.center .btn{width:100%}.err{color:#ff7b8a;margin:0 0 14px}
-@media(max-width:900px){.side{display:none}.cards{grid-template-columns:1fr 1fr}
-form.create{grid-template-columns:1fr}main{padding:22px 16px}
-table{font-size:13px}}
+.center .btn{width:100%}
+.admin-box{margin-top:24px;padding-top:22px;
+border-top:1px solid var(--border)}
+.admin-box h2{margin:0 0 6px;font-size:20px}
+.err{color:#fb7185;margin:0 0 14px}
+@media(max-width:900px){.side{display:none}
+.cards{grid-template-columns:1fr 1fr}form.create{grid-template-columns:1fr}
+main{padding:22px 16px}h1{font-size:28px}table{font-size:13px}}
 """
 
 
-def login_html(error=""):
-    err = f'<p class="err">{html.escape(error)}</p>' if error else ""
-    return f"""<!doctype html><html><head><meta charset="utf-8">
+def _page(title, body):
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>BLUE FISH PRIME API</title><style>{_CSS}</style></head><body>
-<div class="center"><div class="brand"><div class="logo">BF</div>
+<title>{html.escape(title)}</title><style>{_CSS}</style></head>
+<body><div class="topbar"></div>{body}</body></html>"""
+
+
+def login_html(error="", is_admin=False):
+    """API-key + admin login. The admin option is ALWAYS on this page:
+    a password form when logged out, Open Admin Panel + Logout when the
+    admin cookie is already valid (so it never 'disappears')."""
+    err = f'<p class="err">{html.escape(error)}</p>' if error else ""
+    if is_admin:
+        admin_box = """<div class="admin-box"><h2>Admin</h2>
+<p class="sub" style="margin:0 0 14px">You are already logged in as admin.</p>
+<a class="btn primary" href="/admin">Open Admin Panel</a>
+<p style="margin:12px 0 0"><a class="btn" href="/admin/logout">Admin Logout</a></p>
+</div>"""
+    else:
+        admin_box = """<div class="admin-box"><h2>Admin</h2>
+<p class="sub" style="margin:0 0 14px">Owner only — manage buyer API keys.</p>
+<form method="post" action="/admin/login">
+<label for="adminPassword">ADMIN PASSWORD</label>
+<input id="adminPassword" name="password" type="password"
+autocomplete="current-password" required>
+<button class="btn primary" type="submit">Admin Login</button></form>
+</div>"""
+    body = f"""<div class="center"><div class="brand"><div class="logo">BF</div>
 <div><b>BLUE FISH</b><span>PRIME API</span></div></div>
 <div class="panel"><h1 style="font-size:26px">API Access</h1>
 <p class="sub">Enter your API key to open the candle viewer.</p>{err}
 <form method="post" action="/login">
-<label>API KEY</label><input name="api_key" placeholder="bfp_live_..." required>
+<label for="apiKey">API KEY</label>
+<input id="apiKey" name="api_key" placeholder="bfp_live_..." required>
 <button class="btn" type="submit">Open Viewer</button></form>
-<p class="sub" style="margin:20px 0 10px">Admin?</p>
-<form method="post" action="/admin/login">
-<label>ADMIN PASSWORD</label>
-<input name="password" type="password" required>
-<button class="btn ghost" type="submit">Admin Login</button></form>
-</div><p class="sub">No key = no data &nbsp;•&nbsp; Contact: @LittleMatrix</p>
-</div></body></html>"""
+{admin_box}
+</div><p class="sub">No key = no data &nbsp;•&nbsp; Contact: @LittleMatrix
+&nbsp;•&nbsp; Admin panel: <a href="/admin">/admin</a></p>
+</div>"""
+    return _page("BLUE FISH PRIME API", body)
 
 
 def admin_html(store, csrf, new_key=None):
@@ -475,23 +656,70 @@ def admin_html(store, csrf, new_key=None):
     rows_html = []
     for row in store.list_keys():
         p = public_row(row)
-        actions = (
-            f'<button class="btn small ghost" onclick="act({p["id"]},'
-            f'\'renew\')">Renew</button> ')
         if p["status"] == "Revoked":
-            actions += (f'<button class="btn small ghost" '
-                        f'onclick="act({p["id"]},\'reactivate\')">'
-                        f'Reactivate</button>')
+            toggle = (
+                f'<form method="post" action="/admin/keys/{p["id"]}/reactivate">'
+                f'<input type="hidden" name="csrf" value="{csrf}">'
+                f'<button class="btn small" type="submit">Reactivate</button>'
+                f'</form>')
         else:
-            actions += (f'<button class="btn small danger" '
-                        f'onclick="act({p["id"]},\'revoke\')">Revoke</button>')
+            toggle = (
+                f'<form method="post" action="/admin/keys/{p["id"]}/revoke" '
+                f'onsubmit="return confirm(\'Revoke this key now?\')">'
+                f'<input type="hidden" name="csrf" value="{csrf}">'
+                f'<button class="btn small danger" type="submit">Revoke</button>'
+                f'</form>')
+        is_private = p["key_type"] == "private"
+        type_cell = (
+            f'<span class="pill {"Expiring" if is_private else "Active"}">'
+            f'{"Private · 1 IP" if is_private else "Public · Many IP"}</span>'
+            + (f'<br><span style="color:var(--muted);font-size:12px">'
+               f'{html.escape(p["bound_ip"]) if p["bound_ip"] else "IP not bound yet"}'
+               f'</span>' if is_private else ""))
+        actions = (
+            f'<div class="actions">'
+            f'<form method="post" action="/admin/keys/{p["id"]}/renew">'
+            f'<input type="hidden" name="csrf" value="{csrf}">'
+            f'<span class="lab">DAYS</span>'
+            f'<input name="days" type="number" value="30" min="1" '
+            f'aria-label="Renew days">'
+            f'<button class="btn small primary" type="submit">Renew</button>'
+            f'</form>{toggle}'
+            f'<form method="post" action="/admin/keys/{p["id"]}/limits">'
+            f'<input type="hidden" name="csrf" value="{csrf}">'
+            f'<span class="lab">REQ/MIN</span>'
+            f'<input name="rate_per_min" type="number" min="1" '
+            f'value="{p["rate_per_min"]}" aria-label="Requests per minute">'
+            f'<span class="lab">REQ/DAY</span>'
+            f'<input name="daily_limit" type="number" min="1" '
+            f'value="{p["daily_limit"]}" aria-label="Requests per day">'
+            f'<button class="btn small" type="submit">Save Limits</button>'
+            f'</form>'
+            f'<form method="post" action="/admin/keys/{p["id"]}/type">'
+            f'<span class="lab">TYPE</span>'
+            f'<input type="hidden" name="csrf" value="{csrf}">'
+            f'<select name="key_type" aria-label="Key type">'
+            f'<option value="private"{" selected" if is_private else ""}>'
+            f'Private (1 IP only)</option>'
+            f'<option value="public"{" selected" if not is_private else ""}>'
+            f'Public (many IP)</option></select>'
+            f'<button class="btn small" type="submit">Save Type</button>'
+            f'</form>'
+            + (f'<form method="post" action="/admin/keys/{p["id"]}/reset_ip" '
+               f'onsubmit="return confirm(\'Reset bound IP? The next IP '
+               f'that uses this key will bind.\')">'
+               f'<input type="hidden" name="csrf" value="{csrf}">'
+               f'<button class="btn small danger" type="submit">'
+               f'Reset IP</button></form>' if is_private else "")
+            + f'</div>')
         rows_html.append(
             f'<tr><td>{html.escape(str(p["buyer"]))}</td>'
             f'<td>{html.escape(p["key"])}</td>'
+            f'<td>{type_cell}</td>'
             f'<td>{p["plan_days"]} Days</td><td>{p["expiry"]}</td>'
             f'<td>{p["requests_today"]:,}/{p["daily_limit"]:,}</td>'
             f'<td><span class="pill {p["status"]}">● {p["status"]}</span></td>'
-            f'<td style="white-space:nowrap">{actions}</td></tr>')
+            f'<td>{actions}</td></tr>')
     warn = "" if storage_is_persistent() else (
         '<div class="warn">Warning: license storage is not persistent yet. '
         'Set LICENSE_DATABASE_URL (writable Postgres) or mount a volume and '
@@ -499,29 +727,40 @@ def admin_html(store, csrf, new_key=None):
         'lost on redeploy.</div>')
     keybox = ""
     if new_key:
-        keybox = (f'<div class="keybox"><b>New API key — copy it now, '
-                  f'it will not be shown again:</b><br><br>'
-                  f'<code>{html.escape(new_key)}</code></div>')
+        keybox = (
+            f'<div class="keybox"><b>New API key — copy it now, '
+            f'it will not be shown again:</b><br><br>'
+            f'<code id="newKey">{html.escape(new_key)}</code><br><br>'
+            f'<button class="btn small primary" type="button" id="copyKey" '
+            f'data-key="{html.escape(new_key, quote=True)}">Copy Key</button>'
+            f'</div>')
     body_rows = "".join(rows_html) or (
-        '<tr><td colspan="7" style="color:#8fa1b8">No keys yet. '
+        '<tr><td colspan="8" style="color:var(--muted)">No keys yet. '
         'Create the first buyer key above.</td></tr>')
-    return f"""<!doctype html><html><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>API License System — BLUE FISH PRIME</title>
-<style>{_CSS}</style></head><body><div class="wrap">
+    body = f"""<div class="wrap">
 <aside class="side"><div class="brand"><div class="logo">BF</div>
 <div><b>BLUE FISH</b><span>PRIME API</span></div></div>
-<a class="nav" href="/">Overview</a>
-<a class="nav on" href="/admin">API Keys</a>
-<a class="nav" href="/admin">Licenses</a>
-<a class="nav" href="/admin">Usage</a>
+<a class="nav" href="/">Candle Viewer</a>
+<a class="nav on" href="#keys">API Keys</a>
+<a class="nav" href="#create">Create Key</a>
+<a class="nav" href="#usage">Usage</a>
+<a class="nav" href="#secure">Secure Access</a>
+<a class="nav" href="/login">Login Page</a>
 <a class="nav" href="/admin/logout">Logout</a>
 <div class="foot">bluefishprime.my</div></aside>
-<main><div class="top"><div><h1>API License System</h1>
+<main>
+<nav class="topnav" aria-label="Admin">
+<a class="btn small" href="/">Candle Viewer</a>
+<a class="btn small" href="#keys">API Keys</a>
+<a class="btn small primary" href="#create">+ Create Key</a>
+<a class="btn small" href="#usage">Usage</a>
+<span class="spacer"></span>
+<a class="btn small danger" href="/admin/logout">Logout</a></nav>
+<div class="top"><div><h1>API License System</h1>
 <p class="sub">Manage buyer access, expiry and request limits</p></div>
-<a href="#create"><button class="btn">+&nbsp; Create Key</button></a></div>
+<a class="btn primary" href="#create">+&nbsp; Create Key</a></div>
 {warn}{keybox}
-<div class="cards">
+<div class="cards" id="usage">
 <div class="card"><div class="lab">Active Keys</div>
 <div class="num">{stats['active']}</div><div class="hint">of {stats['total']} total</div></div>
 <div class="card"><div class="lab">Requests Today</div>
@@ -534,45 +773,75 @@ def admin_html(store, csrf, new_key=None):
 <div class="panel" id="create"><h2 style="margin-top:0">Create Key</h2>
 <form class="create" method="post" action="/admin/keys">
 <input type="hidden" name="csrf" value="{csrf}">
-<div><label>BUYER NAME</label><input name="buyer" required
-placeholder="Trader Rahim" style="width:100%"></div>
-<div><label>DAYS</label><input name="days" type="number" value="30" min="1"></div>
-<div><label>REQ / MIN</label><input name="rate_per_min" type="number"
-value="60" min="1"></div>
-<div><label>REQ / DAY</label><input name="daily_limit" type="number"
-value="10000" min="1"></div>
-<div><label>&nbsp;</label><button class="btn" type="submit">Create</button></div>
+<div><label for="buyer">BUYER NAME</label>
+<input id="buyer" name="buyer" required placeholder="Trader Rahim"></div>
+<div><label for="days">DAYS</label>
+<input id="days" name="days" type="number" value="30" min="1"></div>
+<div><label for="rate">REQ / MIN</label>
+<input id="rate" name="rate_per_min" type="number" value="60" min="1"></div>
+<div><label for="daily">REQ / DAY</label>
+<input id="daily" name="daily_limit" type="number" value="10000" min="1"></div>
+<div><label for="keyType">KEY TYPE</label>
+<select id="keyType" name="key_type">
+<option value="private" selected>Private (1 IP only)</option>
+<option value="public">Public (many IP)</option>
+</select></div>
+<div><label>&nbsp;</label>
+<button class="btn primary" type="submit">Create</button></div>
 </form></div>
-<div class="panel"><div class="top"><h2 style="margin:0">License Keys</h2>
-<input id="search" placeholder="Search key..." oninput="filterRows()"></div>
-<table><thead><tr><th>BUYER</th><th>API KEY</th><th>PLAN</th><th>EXPIRY</th>
-<th>USED TODAY</th><th>STATUS</th><th></th></tr></thead>
-<tbody id="rows">{body_rows}</tbody></table></div>
-<div class="secure"><h2 style="margin-top:0">Secure Access</h2>
+<div class="panel" id="keys"><div class="top">
+<h2 style="margin:0">License Keys</h2>
+<span><input id="search" type="search" placeholder="Search key..."
+aria-label="Search keys">
+<button class="btn small" type="button" id="clearSearch">Clear</button></span></div>
+<div class="table-wrap"><table><thead><tr><th>BUYER</th><th>API KEY</th>
+<th>TYPE</th><th>PLAN</th><th>EXPIRY</th><th>USED TODAY</th><th>STATUS</th><th>ACTIONS</th>
+</tr></thead><tbody id="rows">{body_rows}</tbody></table></div></div>
+<div class="secure" id="secure"><h2 style="margin-top:0">Secure Access</h2>
 <p>No key = no data &nbsp;•&nbsp; Expiry auto-off &nbsp;•&nbsp;
 Rate limit &nbsp;•&nbsp; Revoke anytime</p>
-<p style="color:#8fa1b8">Buyers send the key as header
+<p style="color:var(--muted)"><b>Private key</b> works from 1 IP only —
+the first IP that uses it locks to the key, every other IP is refused
+(use Reset IP when the buyer changes IP). <b>Public key</b> works from
+many IPs.</p>
+<p style="color:var(--muted)">Buyers send the key as header
 <code>X-API-Key: bfp_live_...</code> (or Authorization: Bearer).
 Check a key: <code>GET /api/license/me</code></p></div>
 </main></div><script>
-const CSRF = {json.dumps(csrf)};
-function filterRows() {{
-  const q = document.getElementById('search').value.toLowerCase();
-  document.querySelectorAll('#rows tr').forEach(tr => {{
-    tr.style.display = tr.textContent.toLowerCase().includes(q) ? '' : 'none';
-  }});
-}}
-async function act(id, action) {{
-  let body = {{csrf: CSRF}};
-  if (action === 'renew') {{
-    const days = prompt('Renew for how many days?', '30');
-    if (!days) return;
-    body.days = parseInt(days, 10);
+(function () {{
+  var search = document.getElementById('search');
+  function filterRows() {{
+    var q = search.value.toLowerCase();
+    document.querySelectorAll('#rows tr').forEach(function (tr) {{
+      tr.style.display =
+        tr.textContent.toLowerCase().includes(q) ? '' : 'none';
+    }});
   }}
-  if (action === 'revoke' && !confirm('Revoke this key now?')) return;
-  const r = await fetch('/admin/keys/' + id + '/' + action, {{
-    method: 'POST', headers: {{'Content-Type': 'application/json'}},
-    body: JSON.stringify(body)}});
-  if (r.ok) location.reload(); else alert('Failed: ' + (await r.text()));
-}}
-</script></body></html>"""
+  if (search) search.addEventListener('input', filterRows);
+  var clear = document.getElementById('clearSearch');
+  if (clear) clear.addEventListener('click', function () {{
+    search.value = ''; filterRows(); search.focus();
+  }});
+  document.querySelectorAll('a[href="#create"]').forEach(function (a) {{
+    a.addEventListener('click', function () {{
+      setTimeout(function () {{
+        var b = document.getElementById('buyer');
+        if (b) b.focus({{preventScroll: true}});
+      }}, 350);
+    }});
+  }});
+  var copy = document.getElementById('copyKey');
+  if (copy) copy.addEventListener('click', function () {{
+    var key = copy.getAttribute('data-key') || '';
+    function done() {{ copy.textContent = 'Copied'; }}
+    if (navigator.clipboard && navigator.clipboard.writeText) {{
+      navigator.clipboard.writeText(key).then(done, function () {{
+        window.prompt('Copy this API key:', key);
+      }});
+    }} else {{
+      window.prompt('Copy this API key:', key);
+    }}
+  }});
+}})();
+</script>"""
+    return _page("API License System — BLUE FISH PRIME", body)

@@ -270,7 +270,15 @@ class H(BaseHTTPRequestHandler):
             if not use_quota(row["username"],"checker",premium):
                 return self.send_json({"error":"free_limit",
                     "message":"Free 7/day done. Premium = unlimited."},403)
-            out=checker_mod.check_list(signals,by)
+            # Check mode: MTG (mtg=1, default) or Non-MTG (mtg=0 / mode text)
+            raw_mtg=b.get("mtg",1)
+            if isinstance(raw_mtg,str):
+                raw_mtg=0 if raw_mtg.strip().lower() in ("0","non-mtg","non_mtg","nonmtg","m1") else 1
+            try: mtg=max(0,min(2,int(raw_mtg)))
+            except (TypeError,ValueError): mtg=1
+            if str(b.get("mode","")).strip().lower() in ("non-mtg","non_mtg","nonmtg","m1"):
+                mtg=0
+            out=checker_mod.check_list(signals,by,mtg=mtg)
             return self.send_json({**out,"date":date,"invalid_lines":invalid,
                                    "duplicates":duplicates,"live":True})
         self.send_json({"error":"not_found"},404)

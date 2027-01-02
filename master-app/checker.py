@@ -10,7 +10,8 @@ Accepted line formats (case-insensitive), e.g.:
     10:15 USDMXN-OTC CALL
 
 Rules (same as the Telegram bot checker):
-- MTG1-aware: M1 loss may still win on the next candle.
+- MTG mode (default mtg=1): M1 loss may still win on the next candle.
+- Non-MTG mode (mtg=0): M1 candle only decides; no martingale candle.
 - DOJI is written verbatim when close == open; never DRAW.
 - Accuracy = WIN / (WIN + LOSS); DOJI, NO DATA and PENDING are excluded.
 - A result is never guessed: a missing deciding candle is NO DATA, and a
@@ -97,13 +98,18 @@ def _minutes(hhmm: str) -> int:
     return int(hhmm[:2]) * 60 + int(hhmm[3:5])
 
 
-def check_list(signals, candles_by_asset) -> dict:
-    """Judge signals MTG1-aware. Input order is preserved.
+def check_list(signals, candles_by_asset, mtg=1) -> dict:
+    """Judge signals in MTG (mtg=1) or Non-MTG (mtg=0) mode.
 
-    candles_by_asset: {asset: [{time, open, high, low, close}, ...]} for the
-    checked date, in time order. Asset keys are matched after normalization,
-    so USDMXN-OTC signals find USDMXN_otc candles.
+    Input order is preserved. candles_by_asset: {asset: [{time, open, high,
+    low, close}, ...]} for the checked date, in time order. Asset keys are
+    matched after normalization, so USDMXN-OTC signals find USDMXN_otc
+    candles. mtg is clamped to 0..2 (0 = Non-MTG, M1 only).
     """
+    try:
+        mtg = max(0, min(2, int(mtg)))
+    except (TypeError, ValueError):
+        mtg = 1
     books = {}
     for asset, candles in (candles_by_asset or {}).items():
         ordered = sorted(candles or [], key=lambda c: c["time"])
@@ -136,22 +142,24 @@ def check_list(signals, candles_by_asset) -> dict:
                 else "NO DATA"
         else:
             want = 1 if sig["direction"] == "CALL" else -1
-            for step, j in enumerate((i, i + 1)):
+            for step in range(mtg + 1):
+                j = i + step
                 if j >= len(candles):
-                    result = "PENDING"  # MTG1 candle has not arrived yet
+                    result = "PENDING"  # deciding candle has not arrived yet
                     break
-                if j > i and _minutes(candles[j]["time"]) != _minutes(sig["time"]) + 1:
-                    result = "NO DATA"  # gap: next candle is not the MTG1 candle
+                if step and _minutes(candles[j]["time"]) != _minutes(sig["time"]) + step:
+                    result = "NO DATA"  # gap: not the martingale candle
                     break
                 col = _colour(candles[j])
+                stage_name = "M1" if step == 0 else f"MTG{step}"
                 if col == 0:
-                    result, stage = "DOJI", ("M1" if step == 0 else "MTG1")
+                    result, stage = "DOJI", stage_name
                     break
                 if col == want:
-                    result, stage = "WIN", ("M1" if step == 0 else "MTG1")
+                    result, stage = "WIN", stage_name
                     break
-                if step == 1:
-                    result, stage = "LOSS", "MTG1"
+                if step == mtg:
+                    result, stage = "LOSS", stage_name
         results.append({**sig, "result": result, "stage": stage})
         counts[result.lower().replace(" ", "")] += 1
 
@@ -166,4 +174,6 @@ def check_list(signals, candles_by_asset) -> dict:
         "pending": counts["pending"],
         "invalid": counts["invalid"],
         "accuracy": round(100 * win / (win + loss), 1) if win + loss else 0,
+        "mtg": mtg,
+        "mode": "NON-MTG" if mtg == 0 else f"MTG{mtg}",
     }

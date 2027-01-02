@@ -121,3 +121,21 @@ for x in ['grid-template-columns:minmax(0,1fr)','main>*,#app,.page,.glass,.authw
     assert x in css,x
 assert 'class="cat-params"' in html and 'grid-template-columns:1fr 1fr 1fr' not in html
 print("CATALOGER LAYOUT OVERFLOW OK")
+
+# --- checker date overflow + MTG/Non-MTG mode + 3D sticker menu icons ---
+assert 'checker date overflow fix' in css
+for x in ['.ck-field{display:block;width:100%;min-width:0;max-width:100%}',
+          '#ckDate{display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box;',
+          '-webkit-appearance:none;appearance:none;text-align:left',
+          '#ckDate::-webkit-date-and-time-value{text-align:left;margin:0}',
+          '.ck-mode{display:grid;grid-template-columns:1fr 1fr']:
+    assert x in css,x
+for x in ['id="ckModeLabel"','class="ck-mode"',"setCkMode(1,this)","setCkMode(0,this)",
+          'Non-MTG','M1 only','mtg:ckMtg','let ckMtg=1']:
+    assert x in html,x
+assert html.count('<svg viewBox="0 0 24 24"')==5,'menu sticker SVG icons missing'
+assert 'nav button b svg{' in css and 'nav button.on b{' in css
+assert '3D sticker' in css
+m=re.search(r'bf-v(\d+)',sw)
+assert m and int(m.group(1))>=10,'SW cache not bumped past bf-v9'
+print("CHECKER DATE + MTG/NON-MTG + STICKER MENU OK")

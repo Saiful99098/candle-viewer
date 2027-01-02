@@ -70,3 +70,24 @@ assert empty["total"] == 0 and empty["accuracy"] == 0, empty
 assert checker.parse_signal_lines("")["signals"] == []
 
 print("CHECKER TESTS PASS")
+
+# --- Non-MTG mode: M1 candle only decides, no martingale rescue ---
+non = checker.check_list([
+    {"asset": "USDMXN_otc", "time": "10:15", "direction": "CALL"},  # M1 win
+    {"asset": "USDMXN_otc", "time": "10:16", "direction": "PUT"},   # M1 loss (MTG would win)
+    {"asset": "USDMXN_otc", "time": "10:20", "direction": "CALL"},  # DOJI
+    {"asset": "USDMXN_otc", "time": "10:22", "direction": "CALL"},  # M1 loss, no pending wait
+], candles, mtg=0)
+got = [(r["result"], r["stage"]) for r in non["results"]]
+assert got == [("WIN", "M1"), ("LOSS", "M1"), ("DOJI", "M1"), ("LOSS", "M1")], got
+assert non["mtg"] == 0 and non["mode"] == "NON-MTG" and non["pending"] == 0, non
+assert non["accuracy"] == 33.3, non
+# same list in MTG mode rescues 10:16 and waits on 10:22
+mtg_out = checker.check_list([
+    {"asset": "USDMXN_otc", "time": "10:16", "direction": "PUT"},
+    {"asset": "USDMXN_otc", "time": "10:22", "direction": "CALL"},
+], candles, mtg=1)
+assert [(r["result"], r["stage"]) for r in mtg_out["results"]] == [
+    ("WIN", "MTG1"), ("PENDING", None)], mtg_out
+assert mtg_out["mode"] == "MTG1"
+print("NON-MTG MODE OK")

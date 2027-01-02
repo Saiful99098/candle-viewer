@@ -66,28 +66,26 @@ def fetch_json(path):
     req=urllib.request.Request(DATA_BASE+path,headers={"X-API-Key":DATA_KEY,"User-Agent":"BlueFishApp/1.0"})
     with urllib.request.urlopen(req,timeout=20) as r: return json.loads(r.read())
 
-def demo_candles(asset,day_offset=0):
-    """Deterministic demo data when no DATA_API_KEY configured (labelled demo)."""
-    seed=int(hashlib.sha256(f"{asset}-{day_offset}".encode()).hexdigest()[:8],16)
-    price=1.0+(seed%1000)/10000; out=[]
-    for m in range(1440):
-        seed=(seed*1103515245+12345)%(2**31)
-        drift=((seed>>8)%100-48)/100000
-        o=price; price=max(0.01,price+drift)
-        out.append({"time":f"{m//60:02d}:{m%60:02d}","open":round(o,5),
-                    "high":round(max(o,price)+0.0002,5),"low":round(min(o,price)-0.0002,5),
-                    "close":round(price,5)})
-    return out
+class LiveDataError(Exception): pass
 
 def get_candles(asset,date=None):
-    if DATA_KEY:
-        q="/api/candles?asset="+urllib.parse.quote(asset)
-        if date: q+="&date="+date
-        d=fetch_json(q); return d.get("candles",[]),False
-    off=0
-    if date:
-        off=(datetime.now(DHAKA).date()-datetime.fromisoformat(date).date()).days
-    return demo_candles(asset,off),True
+    """LIVE data only — no demo fallback. Raises if key missing/upstream fails."""
+    if not DATA_KEY:
+        raise LiveDataError("live_data_not_configured: set DATA_API_KEY (private license key) in Coolify env")
+    q="/api/candles?asset="+urllib.parse.quote(asset)
+    if date: q+="&date="+date
+    try: d=fetch_json(q)
+    except Exception as e: raise LiveDataError(f"live_data_unavailable: {e}")
+    candles=d.get("candles",[])
+    if not candles: raise LiveDataError("live_data_empty: no candles for "+asset)
+    return candles,False
+
+def get_payouts():
+    if not DATA_KEY: return {}
+    try:
+        d=fetch_json("/api/payouts")
+        return {r["asset"]:r for r in d.get("payouts",[]) if r.get("asset")}
+    except Exception: return {}
 
 class H(BaseHTTPRequestHandler):
     def log_message(self,*a): pass
@@ -109,7 +107,7 @@ class H(BaseHTTPRequestHandler):
 
     def do_GET(self):
         p=urllib.parse.urlparse(self.path); q=urllib.parse.parse_qs(p.query)
-        if p.path=="/health": return self.send_json({"ok":True,"demo":not bool(DATA_KEY)})
+        if p.path=="/health": return self.send_json({"ok":True,"live":bool(DATA_KEY)})
         if p.path=="/api/me":
             row=self.require()
             if row: return self.send_json({"username":row["username"],"premium":is_premium(row),
@@ -120,21 +118,24 @@ class H(BaseHTTPRequestHandler):
             if DATA_KEY:
                 try: return self.send_json(fetch_json("/api/assets"))
                 except Exception as e: return self.send_json({"error":str(e)},502)
-            assets=["BRLUSD_otc","USDBDT_otc","XRPUSD_otc","USDINR_otc","USDDZD_otc",
-                    "USDCOP_otc","USDPHP_otc","USDEGP_otc","NZDJPY_otc","ETHUSD_otc","USDMXN_otc"]
-            return self.send_json({"assets":assets,"demo":True})
+            return self.send_json({"error":"live_data_not_configured",
+                "message":"Live data key not set on server (DATA_API_KEY)."},503)
         if p.path=="/api/candles":
             if not self.require(): return
             asset=q.get("asset",["USDMXN_otc"])[0]
             try:
-                candles,demo=get_candles(asset,q.get("date",[None])[0])
-                return self.send_json({"asset":asset,"candles":candles,"demo":demo})
-            except Exception as e: return self.send_json({"error":str(e)},502)
+                candles,_=get_candles(asset,q.get("date",[None])[0])
+                return self.send_json({"asset":asset,"candles":candles,"live":True})
+            except LiveDataError as e: return self.send_json({"error":str(e)},503)
         if p.path=="/api/live-signal":
             if not self.require(): return
             asset=q.get("asset",["USDMXN_otc"])[0]
-            candles,demo=get_candles(asset)
-            return self.send_json({"asset":asset,"demo":demo,**engine.live_signal(candles)})
+            try: candles,_=get_candles(asset)
+            except LiveDataError as e: return self.send_json({"error":str(e)},503)
+            pay=get_payouts().get(asset,{})
+            return self.send_json({"asset":asset,"live":True,"payout":pay.get("payout"),
+                                   "price":candles[-1]["close"] if candles else None,
+                                   **engine.live_signal(candles)})
         # static / PWA
         name="index.html" if p.path in ("/","/app") else p.path.lstrip("/")
         f=(ROOT/"static"/name).resolve()
@@ -182,26 +183,30 @@ class H(BaseHTTPRequestHandler):
             if not use_quota(row["username"],"cataloger",premium):
                 return self.send_json({"error":"free_limit","message":"Free 7/day done. Premium = unlimited."},403)
             days=min(int(b.get("days",7)),30 if premium else 7)
-            hist={}; demo=False
-            for a in assets:
-                hist[a]=[]
-                for off in range(days,0,-1):
-                    d=(datetime.now(DHAKA).date()-timedelta(days=off)).isoformat()
-                    candles,dm=get_candles(a,d); demo=demo or dm; hist[a].append(candles)
+            hist={}
+            try:
+                for a in assets:
+                    hist[a]=[]
+                    for off in range(days,0,-1):
+                        d=(datetime.now(DHAKA).date()-timedelta(days=off)).isoformat()
+                        candles,dm=get_candles(a,d); hist[a].append(candles)
+            except LiveDataError as e: return self.send_json({"error":str(e)},503)
             r=engine.cataloger(hist,assets,winrate=float(b.get("winrate",80)),
                                gale=int(b.get("gale",1)))
-            return self.send_json({**r,"demo":demo,"premium":premium})
+            return self.send_json({**r,"live":True,"premium":premium})
         if p.path in ("/api/checker","/api/backtest"):
             if not use_quota(row["username"],"checker",premium):
                 return self.send_json({"error":"free_limit"},403)
             signals=b.get("signals",[])[:400 if premium else 50]
             date=b.get("date") or today()
             by={}
-            for a in {s["asset"] for s in signals}: by[a],_=get_candles(a,date)
+            try:
+                for a in {s["asset"] for s in signals}: by[a],_=get_candles(a,date)
+            except LiveDataError as e: return self.send_json({"error":str(e)},503)
             return self.send_json(engine.check_list(signals,by))
         self.send_json({"error":"not_found"},404)
 
 if __name__=="__main__":
     port=int(os.environ.get("PORT","8002"))
-    print(f"BLUE FISH master app on :{port} demo={not bool(DATA_KEY)}",flush=True)
+    print(f"BLUE FISH master app on :{port} live={bool(DATA_KEY)}",flush=True)
     ThreadingHTTPServer(("0.0.0.0",port),H).serve_forever()

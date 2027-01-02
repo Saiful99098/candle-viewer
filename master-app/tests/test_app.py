@@ -1,9 +1,16 @@
 import os,sys,json,threading,time,urllib.request,urllib.error
 sys.path.insert(0,os.path.join(os.path.dirname(__file__),'..'))
-os.environ.update(APP_DB_PATH='/tmp/bf-test.db',ADMIN_PASSWORD='test-admin',APP_SECRET='t')
-try: os.remove('/tmp/bf-test.db')
+os.environ.update(APP_DB_PATH='bf-test-tmp.db',ADMIN_PASSWORD='test-admin',APP_SECRET='t')
+try: os.remove('bf-test-tmp.db')
 except FileNotFoundError: pass
 import engine, server
+# mock LIVE upstream (no demo fallback exists anymore)
+server.DATA_KEY='test-key'
+def fake_fetch(path):
+    if path.startswith('/api/assets'): return {"assets":["USDMXN_otc","BRLUSD_otc"]}
+    if path.startswith('/api/payouts'): return {"payouts":[{"asset":"USDMXN_otc","payout":92}]}
+    return {"asset":"USDMXN_otc","candles":candles()}
+server.fetch_json=fake_fetch
 from http.server import ThreadingHTTPServer
 
 def candles(n=1440,up=True):
@@ -39,7 +46,7 @@ code,log=req('/api/auth/login','POST',{"username":" Saiful ","password":"secret1
 assert code==200 and log['token'],log
 assert req('/api/auth/register','POST',{"username":"saiful","password":"secret1"})[0]==409
 html=open(os.path.join(os.path.dirname(__file__),'..','static','index.html')).read()
-for x in ['Account Created Successfully','Go to Login','showAuth','doRegister','doLogin','Confirm Password','Login Successful']:
+for x in ['Account Created Successfully','Go to Login','showAuth','doRegister','doLogin','Confirm Password','Login Successful','LIVE SIGNAL','GENERATE SMARTLIST','Overall Performance','bottomnav','CONFIDENCE']:
     assert x in html,x
 code,cat=req('/api/cataloger','POST',{"assets":["USDMXN_otc"],"days":7,"winrate":80},tok)
 assert code==200 and 'signals' in cat,cat
@@ -55,3 +62,6 @@ assert req('/api/live-signal?asset=USDMXN_otc',h=tok)[0]==200
 assert req('/api/me')[0]==401
 srv.shutdown()
 print("ALL TESTS PASS")
+
+assert 'DEMO' not in html
+print("PREMIUM UI + LIVE-ONLY OK")

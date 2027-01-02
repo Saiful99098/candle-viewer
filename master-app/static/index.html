@@ -1,49 +1,84 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>BLUE FISH PRIME</title><link rel="manifest" href="manifest.json">
-<link rel="icon" href="icon.svg"><meta name="theme-color" content="#0a0a0c">
+<link rel="icon" href="icon.svg"><meta name="theme-color" content="#04120c">
 <style>
-*{box-sizing:border-box}body{margin:0;background:#0a0a0c;color:#e8f5ee;font-family:system-ui,sans-serif}
-.glass{background:rgba(255,255,255,.05);backdrop-filter:blur(14px);border:1px solid rgba(52,211,153,.25);border-radius:18px;padding:16px}
-header{position:sticky;top:0;z-index:5;display:flex;justify-content:space-between;align-items:center;padding:14px 16px;background:rgba(10,10,12,.85);backdrop-filter:blur(14px)}
-.logo{font-weight:800;letter-spacing:.5px}.logo b{color:#34d399}
-main{max-width:980px;margin:auto;padding:14px;display:grid;gap:14px}
-input,select,textarea,button{width:100%;padding:12px;border-radius:12px;border:1px solid rgba(255,255,255,.15);background:rgba(0,0,0,.4);color:#fff;margin:6px 0}
-button{background:linear-gradient(135deg,#059669,#10b981);font-weight:700;border:0;cursor:pointer}
-button.ghost{background:rgba(255,255,255,.08)}nav{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
-nav button{padding:10px 4px;font-size:13px}.hide{display:none}canvas{width:100%;height:260px}
-.sig{display:flex;justify-content:space-between;padding:9px 4px;border-bottom:1px solid rgba(255,255,255,.07);font-family:monospace}
-.call{color:#34d399}.put{color:#fb7185}.pill{color:#34d399;border:1px solid #34d399;border-radius:99px;padding:2px 10px;font-size:12px}
-@media(max-width:640px){nav{grid-template-columns:repeat(3,1fr)}}
-.authwrap{max-width:440px;margin:28px auto;width:100%}
-.tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
-.tabs button{background:rgba(255,255,255,.07);color:#cbd5e1}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+:root{--em:#10b981;--em2:#34d399;--red:#fb4d6d;--mut:#8fb8a6;--line:rgba(52,211,153,.22)}
+body{margin:0;color:#eafff4;font-family:system-ui,-apple-system,Segoe UI,sans-serif;
+background:radial-gradient(900px 500px at 85% -10%,rgba(16,185,129,.28),transparent 60%),
+radial-gradient(700px 500px at -10% 30%,rgba(16,185,129,.14),transparent 60%),#04100b;min-height:100vh}
+.glass{background:linear-gradient(160deg,rgba(255,255,255,.07),rgba(255,255,255,.025));
+backdrop-filter:blur(16px);border:1px solid var(--line);border-radius:22px;padding:18px;
+box-shadow:0 18px 50px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.08)}
+header{position:sticky;top:0;z-index:9;display:flex;justify-content:space-between;align-items:center;
+padding:14px 18px;background:rgba(4,16,11,.82);backdrop-filter:blur(16px);border-bottom:1px solid var(--line)}
+.logo{display:flex;gap:10px;align-items:center}.mark{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;
+font-weight:900;color:#03251a;background:linear-gradient(135deg,#34d399,#059669);box-shadow:0 0 24px rgba(52,211,153,.55)}
+.logo b{letter-spacing:2px}.logo small{display:block;color:var(--em2);letter-spacing:4px;font-size:9px}
+.pill{color:var(--em2);border:1px solid var(--em);border-radius:99px;padding:3px 12px;font-size:12px;font-weight:700}
+main{max-width:520px;margin:auto;padding:16px 14px 110px;display:grid;gap:14px}
+h2{margin:4px 0 12px}.mut{color:var(--mut)} .hide{display:none!important}
+input,select,textarea,button{width:100%;padding:13px;border-radius:14px;border:1px solid rgba(255,255,255,.14);
+background:rgba(0,0,0,.45);color:#fff;margin:6px 0;font-size:15px}
+button{background:linear-gradient(135deg,#059669,#10b981 55%,#34d399);font-weight:800;border:0;cursor:pointer;
+box-shadow:0 10px 28px rgba(16,185,129,.35);letter-spacing:.4px}
+button:active{transform:scale(.985)}button.ghost{background:rgba(255,255,255,.07);box-shadow:none}
+button:disabled{opacity:.6}
+.greet{font-size:14px;color:var(--mut)}.greet b{display:block;color:#fff;font-size:26px}
+.livepill{display:inline-flex;gap:7px;align-items:center;border:1px solid var(--line);border-radius:99px;padding:5px 12px;font-size:12px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--em2);box-shadow:0 0 12px var(--em2);animation:pl 1.6s infinite}
+@keyframes pl{50%{opacity:.35}}
+.price{font-size:40px;font-weight:900;letter-spacing:.5px}.chg{color:var(--em2);font-weight:700}
+.tf{display:flex;gap:6px}.tf button{width:auto;padding:6px 14px;margin:0;background:rgba(255,255,255,.07);box-shadow:none}
+.tf button.on{background:var(--em)}
+canvas{width:100%;height:240px;display:block}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.stat{text-align:center;padding:14px 6px}.stat b{font-size:20px;display:block}.stat span{color:var(--mut);font-size:12px}
+.ring{width:104px;height:104px;border-radius:50%;display:grid;place-items:center;margin:auto;
+background:conic-gradient(var(--em2) calc(var(--p,0)*1%),rgba(255,255,255,.09) 0)}
+.ring i{width:84px;height:84px;border-radius:50%;background:#071a12;display:grid;place-items:center;font-style:normal;text-align:center}
+.ring b{font-size:24px;display:block}.ring span{font-size:9px;color:var(--mut);letter-spacing:1px}
+.call{color:var(--em2)}.put{color:var(--red)}
+.bigdir{font-size:34px;font-weight:900}
+.sig{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:13px 14px;margin:9px 0;
+border:1px solid var(--line);border-radius:16px;background:rgba(255,255,255,.04)}
+.sig small{color:var(--mut);display:block}
+.tag{padding:6px 14px;border-radius:10px;font-weight:800;font-size:13px}
+.tag.call{background:rgba(16,185,129,.2)}.tag.put{background:rgba(251,77,109,.18)}
+.chips{display:flex;gap:8px;overflow:auto;padding:2px}.chips button{width:auto;padding:8px 18px;margin:0;background:rgba(255,255,255,.07);box-shadow:none;white-space:nowrap}
+.chips button.on{background:var(--em)}
+nav{position:fixed;left:50%;transform:translateX(-50%);bottom:12px;z-index:10;width:min(520px,94vw);
+display:grid;grid-template-columns:repeat(5,1fr);gap:4px;padding:10px;border-radius:24px;
+background:rgba(6,24,17,.88);backdrop-filter:blur(18px);border:1px solid var(--line);box-shadow:0 18px 50px rgba(0,0,0,.6)}
+nav button{background:transparent;box-shadow:none;color:var(--mut);font-size:11px;padding:8px 2px;margin:0}
+nav button b{display:block;font-size:19px}nav button.on{color:var(--em2)}
+.authwrap{max-width:440px;margin:26px auto;width:100%}
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px}.tabs button{background:rgba(255,255,255,.07);box-shadow:none;color:#cbd5e1}
 .tabs button.on{background:linear-gradient(135deg,#059669,#10b981);color:#fff}
-.field{position:relative}.field button.eye{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:auto;padding:6px 10px;margin:0;background:transparent;color:#34d399;font-size:13px}
-label{font-size:13px;color:#a7f3d0}.msg{min-height:20px;font-size:14px}.msg.err{color:#fb7185}.msg.ok{color:#34d399}
-button:disabled{opacity:.6;cursor:wait}
+.field{position:relative}.field button.eye{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:auto;padding:6px 10px;margin:0;background:transparent;box-shadow:none;color:var(--em2);font-size:13px}
+label{font-size:13px;color:#a7f3d0}.msg{min-height:20px;font-size:14px}.msg.err{color:var(--red)}.msg.ok{color:var(--em2)}
 .modal{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(0,0,0,.72);backdrop-filter:blur(8px)}
-.modal.hide{display:none}
-.modalcard{width:100%;max-width:400px;text-align:center;background:rgba(17,24,20,.92);border:1px solid rgba(52,211,153,.45);border-radius:22px;padding:28px 22px;box-shadow:0 24px 70px rgba(0,0,0,.65);animation:pop .25s ease}
-@keyframes pop{from{transform:scale(.92);opacity:0}to{transform:scale(1);opacity:1}}
-.tick{width:72px;height:72px;margin:0 auto 14px;border-radius:50%;display:grid;place-items:center;font-size:38px;color:#fff;background:linear-gradient(135deg,#059669,#34d399);box-shadow:0 0 34px rgba(52,211,153,.45)}
-.tick.bad{background:linear-gradient(135deg,#e11d48,#fb7185);box-shadow:0 0 34px rgba(251,113,133,.4)}
-.modalcard h2{margin:6px 0}.modalcard p{color:#cbd5e1;line-height:1.55}
-
+.modalcard{width:100%;max-width:400px;text-align:center;background:rgba(7,26,18,.95);border:1px solid rgba(52,211,153,.5);
+border-radius:24px;padding:28px 22px;box-shadow:0 24px 70px rgba(0,0,0,.65);animation:pop .25s ease}
+@keyframes pop{from{transform:scale(.92);opacity:0}}
+.tick{width:72px;height:72px;margin:0 auto 14px;border-radius:50%;display:grid;place-items:center;font-size:38px;color:#fff;
+background:linear-gradient(135deg,#059669,#34d399);box-shadow:0 0 34px rgba(52,211,153,.5)}
+.tick.bad{background:linear-gradient(135deg,#e11d48,#fb7185)}
 </style></head><body>
-<header><div class="logo">LITTLE <b>MATRIX</b> · BLUE FISH PRIME</div><span id="plan" class="pill">FREE</span></header>
+<header><div class="logo"><div class="mark">BF</div><div><b>LITTLE MATRIX</b><small>BLUE FISH PRIME</small></div></div>
+<span id="plan" class="pill">FREE</span></header>
 <main>
 <section id="auth" class="glass authwrap">
 <div class="tabs"><button id="tabLogin" class="on" onclick="showAuth('login')">Login</button>
 <button id="tabReg" onclick="showAuth('register')">Create Account</button></div>
-
 <form id="loginForm" onsubmit="return doLogin(event)"><h2>Welcome Back</h2>
 <label>Username</label><input id="u" placeholder="Enter username" autocomplete="username" required>
 <label>Password</label><div class="field"><input id="pw" type="password" placeholder="Enter password" autocomplete="current-password" required>
 <button type="button" class="eye" onclick="togglePw('pw',this)">Show</button></div>
 <button id="loginBtn" type="submit">Login</button>
 <p>New here? <a href="#" onclick="showAuth('register');return false" style="color:#34d399">Create account</a></p></form>
-
 <form id="regForm" class="hide" onsubmit="return doRegister(event)"><h2>Create Account</h2>
 <label>Username</label><input id="ru" placeholder="Choose username (3+ characters)" autocomplete="username" required>
 <label>Password</label><div class="field"><input id="rpw" type="password" placeholder="Create password (6+ characters)" autocomplete="new-password" required>
@@ -55,34 +90,62 @@ button:disabled{opacity:.6;cursor:wait}
 
 <div id="popup" class="modal hide" role="dialog" aria-modal="true"><div class="modalcard">
 <div id="popIcon" class="tick">✓</div><h2 id="popTitle">Account Created</h2>
-<p id="popText"></p><button id="popBtn" onclick="closePopup()">Go to Login</button>
-</div></div>
+<p id="popText" class="mut"></p><button id="popBtn" onclick="closePopup()">Go to Login</button></div></div>
 
 <div id="app" class="hide">
-<nav><button onclick="show('dash')">Dashboard</button><button onclick="show('cat')">Cataloger</button>
-<button onclick="show('live')">AI Signal</button><button onclick="show('check')">Checker</button>
-<button onclick="show('prem')">Premium</button></nav>
+<section id="dash" class="page" style="display:grid;gap:14px">
+<div class="row"><div class="greet">Good evening<b id="greetName">Trader</b></div>
+<span class="livepill"><span class="dot"></span>LIVE · Market Open</span></div>
+<div class="glass">
+<div class="row"><select id="asset" style="width:auto;flex:1" onchange="loadChart()"></select>
+<div class="tf"><button class="on">M1</button><button>M5</button><button>M15</button></div></div>
+<div class="price" id="price">—</div><div class="chg" id="chg"></div>
+<canvas id="chart" width="900" height="480"></canvas>
+<p id="chartmsg" class="mut"></p></div>
+<div class="glass" id="livecard">
+<div class="row"><span class="livepill"><span class="dot"></span>LIVE SIGNAL</span><span class="mut" id="clock"></span></div>
+<div id="liveout"><p class="mut">Scanning live market…</p></div>
+<button onclick="liveSignal()">SCAN LIVE SIGNAL</button></div>
+<div class="stats">
+<div class="glass stat"><span>Signals Today</span><b id="stSig">—</b></div>
+<div class="glass stat"><span>Win Rate</span><b id="stWin" class="call">—</b></div>
+<div class="glass stat"><span>Assets</span><b id="stAssets">—</b></div></div>
+</section>
 
-<section id="dash" class="glass page"><h2>Live Chart</h2>
-<select id="asset"></select><button onclick="loadChart()">Show</button>
-<canvas id="chart" width="900" height="260"></canvas><p id="chartmsg"></p></section>
-
-<section id="cat" class="glass page hide"><h2>Signal Cataloger</h2>
+<section id="cat" class="page hide" style="display:grid;gap:14px">
+<div><h2>Signal Cataloger</h2><div class="mut" style="color:#34d399">SmartList · live data</div></div>
+<div class="chips"><button class="on">All</button><button>OTC</button><button>Forex</button><button>Crypto</button><button>Indices</button></div>
+<div class="glass">
 <label>Days <input id="days" type="number" value="7" min="1" max="30"></label>
 <label>Win-rate % <input id="wr" type="number" value="80"></label>
-<button onclick="cataloger()">Generate Signals</button><div id="catout"></div></section>
+<button onclick="cataloger()">✦ GENERATE SMARTLIST</button>
+<div id="catout"><p class="mut">Curated assets · AI Filter on</p></div></div>
+</section>
 
-<section id="live" class="glass page hide"><h2>AI SIGNAL</h2>
-<button onclick="liveSignal()">Scan Now</button><div id="liveout"></div></section>
+<section id="check" class="page hide" style="display:grid;gap:14px">
+<div><h2>Checker</h2><div class="mut" style="color:#34d399">Backtest · MTG1</div></div>
+<div class="glass"><div class="row"><div class="ring" id="accRing" style="--p:0"><i><span><b id="accVal">—</b><span>ACCURACY</span></span></i></div>
+<div><b>Overall Performance</b><p class="mut" id="accSub">Paste a list to check</p></div></div>
+<div class="stats" style="margin-top:14px">
+<div class="glass stat"><span>Total</span><b id="ckTotal">0</b></div>
+<div class="glass stat"><span>Wins</span><b id="ckWin" class="call">0</b></div>
+<div class="glass stat"><span>Losses</span><b id="ckLoss" class="put">0</b></div></div></div>
+<div class="glass"><textarea id="list" rows="8" placeholder="USDMXN-OTC,10:15 M1 CALL"></textarea>
+<button onclick="checker()">Check Result</button><div id="checkout"></div></div>
+</section>
 
-<section id="check" class="glass page hide"><h2>Checker (MTG1)</h2>
-<textarea id="list" rows="8" placeholder="USDMXN-OTC,10:15 M1 CALL"></textarea>
-<button onclick="checker()">Check Result</button><div id="checkout"></div></section>
-
-<section id="prem" class="glass page hide"><h2>Premium</h2>
+<section id="prem" class="page hide"><div class="glass"><h2>Premium</h2>
 <p>Free: cataloger/checker 7/day, 5 assets.<br>Premium: unlimited, 40 assets, 30 days history, backtest 400 signals.</p>
-<p>Contact: @LittleMatrix</p><button class="ghost" onclick="logout()">Logout</button></section>
+<p>Contact: @LittleMatrix</p><button class="ghost" onclick="logout()">Logout</button></div></section>
 </div></main>
+
+<nav id="bottomnav" class="hide">
+<button class="on" onclick="show('dash',this)"><b>⌂</b>Home</button>
+<button onclick="show('cat',this)"><b>▦</b>Catalog</button>
+<button onclick="show('dash',this);liveSignal()"><b>◉</b>Signals</button>
+<button onclick="show('check',this)"><b>✓</b>Checker</button>
+<button onclick="show('prem',this)"><b>◍</b>Profile</button></nav>
+
 <script>
 let token=localStorage.getItem('bf_token')||'';
 const H=()=>({'Content-Type':'application/json',Authorization:'Bearer '+token});
@@ -128,39 +191,68 @@ async function doLogin(ev){ev.preventDefault();
  }catch(e){setMsg(friendly(e));showPopup('Login Failed',friendly(e),'Try Again',()=>pw.focus(),true)}
  loginBtn.disabled=false;loginBtn.textContent='Login';return false}
 async function enter(){if(!token)return;try{const me=await api('/api/me');
- plan.textContent=me.premium?'PREMIUM':'FREE';auth.classList.add('hide');app.classList.remove('hide');
- const a=await api('/api/assets');asset.innerHTML=(a.assets||[]).map(x=>`<option>${x}</option>`).join('');
- loadChart()}catch(e){}}
-function show(id){document.querySelectorAll('.page').forEach(x=>x.classList.add('hide'));
- document.getElementById(id).classList.remove('hide')}
+ plan.textContent=me.premium?'PREMIUM':'FREE';greetName.textContent=me.username;
+ auth.classList.add('hide');app.classList.remove('hide');bottomnav.classList.remove('hide');
+ const a=await api('/api/assets');const list=a.assets||[];
+ asset.innerHTML=list.map(x=>`<option>${x}</option>`).join('');
+ stAssets.textContent=list.length;
+ if(list.includes('USDMXN_otc'))asset.value='USDMXN_otc';
+ loadChart();liveSignal()}catch(e){chartmsg&&(chartmsg.textContent=friendly(e))}}
+function show(id,btn){document.querySelectorAll('.page').forEach(x=>x.classList.add('hide'));
+ document.getElementById(id).classList.remove('hide');
+ document.querySelectorAll('nav button').forEach(x=>x.classList.remove('on'));btn&&btn.classList.add('on');
+ window.scrollTo({top:0,behavior:'smooth'})}
 function logout(){localStorage.removeItem('bf_token');location.reload()}
-async function loadChart(){try{const d=await api('/api/candles?asset='+asset.value);
- chartmsg.textContent=d.asset+' · '+d.candles.length+' candles'+(d.demo?' · DEMO data':'');
- const c=chart.getContext('2d'),cs=d.candles.slice(-90);c.clearRect(0,0,900,260);
- let hi=Math.max(...cs.map(x=>x.high)),lo=Math.min(...cs.map(x=>x.low));
- cs.forEach((x,i)=>{const px=10+i*9.8,y=v=>245-(v-lo)/(hi-lo||1)*230;
-  c.strokeStyle=c.fillStyle=x.close>=x.open?'#10b981':'#f43f5e';
+setInterval(()=>{clock.textContent=new Date().toLocaleTimeString('en-GB',{timeZone:'Asia/Dhaka'})+' Dhaka'},1000);
+async function loadChart(){try{const d=await api('/api/candles?asset='+encodeURIComponent(asset.value));
+ const cs=d.candles.slice(-70),last=cs[cs.length-1],first=cs[0];
+ price.textContent=last?last.close:'—';
+ const pc=first?((last.close-first.close)/first.close*100):0;
+ chg.textContent=(pc>=0?'+':'')+pc.toFixed(2)+'% · '+(last?last.time:'')+' · LIVE';
+ chartmsg.textContent=d.asset+' · '+d.candles.length+' live candles';
+ const c=chart.getContext('2d'),W=900,Hh=480;c.clearRect(0,0,W,Hh);
+ let hi=Math.max(...cs.map(x=>x.high)),lo=Math.min(...cs.map(x=>x.low)),pad=(hi-lo)*.08||1;hi+=pad;lo-=pad;
+ const y=v=>Hh-30-(v-lo)/(hi-lo)*(Hh-60);
+ c.strokeStyle='rgba(52,211,153,.14)';c.fillStyle='#8fb8a6';c.font='20px system-ui';
+ for(let i=0;i<=4;i++){const v=lo+(hi-lo)*i/4;c.beginPath();c.moveTo(0,y(v));c.lineTo(W-110,y(v));c.stroke();
+  c.fillText(v.toFixed(4),W-105,y(v)+6)}
+ // EMA line
+ let ema=cs[0].close;c.strokeStyle='#34d399';c.lineWidth=2;c.beginPath();
+ cs.forEach((x,i)=>{ema=x.close*.18+ema*.82;const px=14+i*((W-140)/cs.length);
+  i?c.lineTo(px,y(ema)):c.moveTo(px,y(ema))});c.stroke();c.lineWidth=1;
+ cs.forEach((x,i)=>{const px=14+i*((W-140)/cs.length);
+  c.strokeStyle=c.fillStyle=x.close>=x.open?'#10b981':'#fb4d6d';
   c.beginPath();c.moveTo(px,y(x.high));c.lineTo(px,y(x.low));c.stroke();
-  c.fillRect(px-3,y(Math.max(x.open,x.close)),6,Math.max(2,Math.abs(y(x.open)-y(x.close))))})}
- catch(e){chartmsg.textContent=e.message}}
-async function cataloger(){catout.textContent='Generating…';try{
+  c.fillRect(px-4,y(Math.max(x.open,x.close)),8,Math.max(3,Math.abs(y(x.open)-y(x.close))))})}
+ catch(e){price.textContent='—';chartmsg.textContent=friendly(e)}}
+async function cataloger(){catout.innerHTML='<p class="mut">Generating from live data…</p>';try{
  const assets=[...asset.options].map(o=>o.value);
  const d=await api('/api/cataloger','POST',{assets,days:+days.value,winrate:+wr.value,gale:1});
- catout.innerHTML=`<p>${d.signals.length} signals · pool ${d.pool}${d.demo?' · DEMO':''}</p>`+
-  d.signals.map(s=>`<div class="sig"><span>${s.asset.replace('_otc','-OTC')},${s.time} M1</span>
-  <b class="${s.direction.toLowerCase()}">${s.direction}</b></div>`).join('')}
- catch(e){catout.textContent=e.message}}
-async function liveSignal(){try{const d=await api('/api/live-signal?asset='+asset.value);
- liveout.innerHTML=d.signal?`<h1 class="${d.signal.toLowerCase()}">${d.signal}</h1>
- <p>${d.asset} · confidence ${d.confidence}%</p>`:`<p>No quality signal now. Wait.</p>`}
- catch(e){liveout.textContent=e.message}}
+ stSig.textContent=d.signals.length;
+ catout.innerHTML=`<p class="mut">${d.signals.length} signals · pool ${d.pool} · LIVE</p>`+
+  d.signals.map(s=>`<div class="sig"><span><b>${s.asset.replace('_otc','_otc')}</b>
+  <small>${s.time} · M1 · SmartList</small></span>
+  <span class="tag ${s.direction.toLowerCase()}">${s.direction==='CALL'?'↑':'↓'} ${s.direction}</span></div>`).join('')}
+ catch(e){catout.innerHTML='<p class="msg err">'+friendly(e)+'</p>'}}
+async function liveSignal(){try{const d=await api('/api/live-signal?asset='+encodeURIComponent(asset.value));
+ liveout.innerHTML=d.signal?`<div class="row"><span class="bigdir ${d.signal.toLowerCase()}">
+  ${d.signal==='CALL'?'▲':'▼'} ${d.signal}</span><span class="mut">${d.asset}<br>Entry ${d.price||''}</span></div>
+  <div class="row" style="margin:14px 0"><div class="ring" style="--p:${d.confidence}"><i><span><b>${d.confidence}%</b><span>CONFIDENCE</span></span></i></div>
+  <div style="text-align:center"><span class="mut">PAYOUT</span><div class="price" style="font-size:34px">${d.payout?d.payout+'%':'—'}</div>
+  <span class="call">Expert Signal</span></div></div>`
+ :`<p class="mut">No quality signal now (score ${d.score}). Wait for next scan.</p>`}
+ catch(e){liveout.innerHTML='<p class="msg err">'+friendly(e)+'</p>'}}
 async function checker(){const signals=list.value.trim().split('\n').filter(Boolean).map(l=>{
  const m=l.match(/([\w]+)-OTC,(\d\d:\d\d).*?(CALL|PUT)/i);
  return m?{asset:m[1]+'_otc',time:m[2],direction:m[3].toUpperCase()}:null}).filter(Boolean);
  try{const d=await api('/api/checker','POST',{signals});
- checkout.innerHTML=`<p>WIN ${d.win} · LOSS ${d.loss} · DOJI ${d.doji} · ${d.accuracy}%</p>`+
-  d.results.map(r=>`<div class="sig"><span>${r.asset} ${r.time} ${r.direction}</span><b>${r.result}</b></div>`).join('')}
- catch(e){checkout.textContent=e.message}}
+ accVal.textContent=d.accuracy+'%';accRing.style.setProperty('--p',d.accuracy);
+ ckTotal.textContent=d.win+d.loss+d.doji;ckWin.textContent=d.win;ckLoss.textContent=d.loss;
+ stWin.textContent=d.accuracy+'%';accSub.textContent='WIN '+d.win+' · LOSS '+d.loss+' · DOJI '+d.doji;
+ checkout.innerHTML=d.results.map(r=>`<div class="sig"><span><b>${r.asset}</b>
+  <small>${r.time} · M1</small></span><span class="tag ${r.direction.toLowerCase()}">${r.direction}</span>
+  <b class="${r.result==='WIN'?'call':r.result==='LOSS'?'put':''}">${r.result}</b></div>`).join('')}
+ catch(e){checkout.innerHTML='<p class="msg err">'+friendly(e)+'</p>'}}
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
 enter();
 </script></body></html>

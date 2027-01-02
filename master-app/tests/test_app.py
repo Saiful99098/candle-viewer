@@ -190,3 +190,27 @@ assert '@keyframes flowDash' in css and 'animation:termSpin' in css
 m=re.search(r'bf-v(\d+)',sw)
 assert m and int(m.group(1))>=12,'SW cache not bumped past bf-v11'
 print("AI TERMINAL ENGINES + ANIMATED FLOW OK")
+
+# --- SIGNAL BAR CONTRAST: CALL/PUT text must read on its own gradient ---
+# regression: generic .call/.put colours made PUT red-on-red, CALL green-on-green
+for x in ['#termBtn.call{','#termBtn.put{','#termBtn.wait{']:
+    assert x in css,x
+assert re.search(r'#termBtn\{[^}]*color:#fff',css),'termBtn base text must be white'
+assert re.search(r'#termBtn\.call\{[^}]*color:#fff',css),'CALL bar text must be white'
+assert re.search(r'#termBtn\.put\{[^}]*color:#fff',css),'PUT bar text must be white'
+assert re.search(r'#termBtn\.wait\{[^}]*color:#2a1802',css),'WAIT bar text must stay dark on amber'
+assert '#fb7185' not in css.split('#termBtn.put')[1].split('}')[0],'PUT gradient light-pink end hurts white contrast'
+assert '#34d399' not in css.split('#termBtn.call')[1].split('}')[0],'CALL gradient light-green end hurts white contrast'
+def _lum(hexc):
+    rgb=[int(hexc[i:i+2],16)/255 for i in (1,3,5)]
+    rgb=[c/12.92 if c<=0.03928 else ((c+0.055)/1.055)**2.4 for c in rgb]
+    return 0.2126*rgb[0]+0.7152*rgb[1]+0.0722*rgb[2]
+def _contrast(a,b):
+    la,lb=_lum(a),_lum(b); hi,lo=max(la,lb),min(la,lb)
+    return (hi+0.05)/(lo+0.05)
+for bg in ('#065f46','#047857','#059669','#9f1239','#be123c','#e11d48'):
+    assert _contrast('#ffffff',bg)>=3.0,(bg,_contrast('#ffffff',bg))  # WCAG large-text floor
+assert _contrast('#2a1802','#fbbf24')>=4.5
+m=re.search(r'bf-v(\d+)',sw)
+assert m and int(m.group(1))>=13,'SW cache not bumped past bf-v12'
+print("SIGNAL BAR CONTRAST OK")

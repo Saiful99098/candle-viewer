@@ -85,15 +85,16 @@ assert re.search(r'perspective:|preserve-3d|translateZ\(|rotate[XY]\(',flat),'no
 assert 'inset01px0' in flat,'top edge highlight missing'
 assert 'prefers-reduced-motion' in css
 assert 'navbuttonb{' in flat and 'navbutton.onb{' in flat,'3D nav chip missing'
-assert html.count('assetFlag(')>=3,'assetFlag defined but not used in render paths'
-assert 'assetLabel(x)' in html and '<option value=' in html,'flagged select must keep raw value'
+assert html.count('assetFlags(')>=2 and html.count('assetFlagBadge(')>=4,'asset flags not used in render paths'
+assert 'assetLabelHtml(x,true' in html and '<option value=' in html,'flagged select must keep raw value'
+assert 'id="assetOrb"' in html and 'syncAssetOrb()' in html,'dashboard flag orb missing'
+assert html.count('assetFlagBadge(')>=4,'flag badge not wired in render paths'
+assert '.flag-orb{' in flat and 'border-radius:50%' in flat,'flag orb circle missing'
+assert '.flag-orb::before' in css and '.flag-orb::after' in css,'flag orb gloss/rim missing'
 cases={'USDMXN_otc':'🇺🇸🇲🇽','BRLUSD':'🇧🇷🇺🇸','ETHUSD':'Ξ🇺🇸','USDBDT_otc':'🇺🇸🇧🇩',
  'NZDJPY_otc':'🇳🇿🇯🇵','XXXXXX':'📊','':'📊','usdmxn-otc':'🇺🇸🇲🇽','US30':'🇺🇸','BTCUSD_otc':'₿🇺🇸'}
 if shutil.which('node'):
-    i=html.index('function assetFlag');j=html.index('{',i);d=0;k=j
-    while True:
-        d+={'{':1,'}':-1}.get(html[k],0);k+=1
-        if d==0:break
+    i=html.index('function assetFlags');k=html.index('function assetLabel(',i)
     js=html[i:k]+';console.log(JSON.stringify(Object.fromEntries((%s).map(a=>[a,assetFlag(a)]))))'%json.dumps(list(cases))
     got=json.loads(subprocess.check_output(['node','-e',js],text=True))
     assert got==cases,got
@@ -102,8 +103,10 @@ else:
     for f in set(cases.values()):assert f in html,f
 sw=open(os.path.join(os.path.dirname(__file__),'..','static','sw.js')).read()
 m=re.search(r'bf-v(\d+)',sw)
-assert m and int(m.group(1))>=6,'SW cache not bumped past bf-v5'
+assert m and int(m.group(1))>=8,'SW cache not bumped past bf-v6'
 for x in ['skipWaiting','clients.claim','caches.delete',"'/api/'",'addAll',"'/'"]:
     assert x in sw,x
-print("3D GLASS + ASSETFLAG + SW OK")
+assert 'header sticky alignment fix' in css and 'z-index:40' in flat and 'overflow-x:clip' in flat,'header sticky fix missing'
+assert 'env(safe-area-inset-top' in css,'header safe-area missing'
+print("3D GLASS + ASSETFLAG ORBS + HEADER STICKY + SW OK")
 

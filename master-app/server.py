@@ -96,6 +96,44 @@ def get_payouts():
         return {r["asset"]:r for r in d.get("payouts",[]) if r.get("asset")}
     except Exception: return {}
 
+def judge_terminal(candles,entry_hhmm,tf,signal,now=None):
+    """WIN/LOSS/DOJI/PENDING/NO DATA for a terminal signal after expiry.
+    MTG1-aware like the checker: entry tf-block decides, a loss may still
+    win on the next tf-block. DOJI verbatim (close==open). Never guesses:
+    missing deciding candle = PENDING inside grace, then NO DATA."""
+    now=now or datetime.now(DHAKA)
+    try:
+        eh,em=(int(x) for x in str(entry_hhmm).split(":"))
+        tf=int(tf)
+    except Exception:
+        return {"result":"NO DATA","stage":None}
+    if tf not in (1,2,3,5) or signal not in ("CALL","PUT"):
+        return {"result":"NO DATA","stage":None}
+    entry_min=eh*60+em
+    now_min=now.hour*60+now.minute+now.second/60
+    book={c.get("time"):c for c in candles or []}
+    want=1 if signal=="CALL" else -1
+    for step in range(2):
+        start=entry_min+step*tf
+        stage="M1" if step==0 else "MTG1"
+        if now_min<start+tf:
+            return {"result":"PENDING","stage":stage}
+        first=book.get(f"{start//60:02d}:{start%60:02d}")
+        last_min=start+tf-1
+        last=book.get(f"{last_min//60:02d}:{last_min%60:02d}")
+        if not first or not last:
+            if now_min<start+tf+2:  # grace for the official candle to land
+                return {"result":"PENDING","stage":stage}
+            return {"result":"NO DATA","stage":stage}
+        colour=(last["close"]>first["open"])-(last["close"]<first["open"])
+        if colour==0:
+            return {"result":"DOJI","stage":stage}
+        if colour==want:
+            return {"result":"WIN","stage":stage}
+        if step==1:
+            return {"result":"LOSS","stage":stage}
+    return {"result":"PENDING","stage":None}
+
 class H(BaseHTTPRequestHandler):
     def log_message(self,*a): pass
     def send_json(self,obj,code=200):
@@ -169,7 +207,26 @@ class H(BaseHTTPRequestHandler):
                 "entry_time":entry.strftime("%H:%M"),
                 "expiry_time":(entry+timedelta(minutes=tf)).strftime("%H:%M"),
                 "seconds_to_entry":max(0,int((entry-now).total_seconds())),
+                "entry_date":entry.strftime("%Y-%m-%d"),
+                "entry_ts":int(entry.timestamp()),
+                "expiry_ts":int((entry+timedelta(minutes=tf)).timestamp()),
                 **engine.terminal(candles,tf)})
+        if p.path=="/api/terminal-result":
+            if not self.require(): return
+            asset=q.get("asset",["USDMXN_otc"])[0]
+            date=q.get("date",[today()])[0]
+            try: tf=max(1,min(5,int(q.get("tf",["1"])[0])))
+            except ValueError: tf=1
+            if tf not in (1,2,3,5): tf=1
+            signal=q.get("signal",[""])[0].upper()
+            entry=q.get("entry",[""])[0]
+            try: candles,_=get_candles(asset,date)
+            except LiveDataError as e: return self.send_json({"error":str(e)},503)
+            now=datetime.now(DHAKA)
+            # signals from a past date are fully decided: judge with end-of-day clock
+            judge_now=now if date>=today() else now.replace(hour=23,minute=59,second=59)
+            return self.send_json({"asset":asset,"date":date,"entry_time":entry,
+                "tf":tf,"signal":signal,**judge_terminal(candles,entry,tf,signal,judge_now)})
         # static / PWA
         name="index.html" if p.path in ("/","/app") else p.path.lstrip("/")
         f=(ROOT/"static"/name).resolve()

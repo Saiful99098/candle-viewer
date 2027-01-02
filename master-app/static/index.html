@@ -515,8 +515,130 @@ text-shadow:0 1px 0 rgba(255,255,255,.35);box-shadow:0 12px 32px rgba(245,158,11
 @media (max-width:380px){.eng-grid{gap:104px 9px}.eng{padding:10px}.eng b{font-size:12px}
 .term-ring{width:138px;height:138px}.term-ring .core{width:92px;height:92px}}
 @media (prefers-reduced-motion:reduce){.term-ring .orbit,.term-ring .arc,.term-flow path{animation:none}}
+
+/* ===== PC / desktop full-screen layout + Windows-safe flag images =====
+   Phone layout was capped at 520px, so on PC the dashboard sat as a narrow
+   column in the middle of the screen. From 900px up the app uses the full
+   viewport width with multi-column pages; phone (<900px) is untouched. */
+.flag-orb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.flag-orb em{font-style:normal;font-size:calc(var(--orb)*.34);font-weight:900;letter-spacing:.4px;color:#d1fae5}
+@media (min-width:700px) and (max-width:899px){
+main{max-width:min(880px,100%);padding:20px 22px 126px}
+nav{width:min(640px,calc(100vw - 32px))}}
+@media (min-width:900px){
+main{max-width:none;width:100%;padding:22px 30px 134px}
+header{padding:16px 30px}
+#app{width:100%}
+.page{gap:18px!important}
+nav{width:min(780px,calc(100vw - 48px));bottom:16px;padding:11px 12px 10px}
+nav button{font-size:12.5px;min-height:62px}
+nav button b,nav button.on b{width:54px;height:44px}
+nav button b svg{width:26px;height:26px}
+.authwrap{margin:52px auto}
+.glass{padding:24px}
+canvas#chart{height:400px}
+.price{font-size:48px}
+.greet b{font-size:30px}
+/* dashboard: chart left, live signal right, stats under chart */
+#dash{grid-template-columns:minmax(0,1.85fr) minmax(340px,.95fr);
+grid-template-areas:"greet greet" "chart live" "stats live";align-items:stretch}
+#dash>*:nth-child(1){grid-area:greet}
+#dash>*:nth-child(2){grid-area:chart}
+#dash>*:nth-child(3){grid-area:live;display:flex;flex-direction:column}
+#dash>*:nth-child(4){grid-area:stats}
+#livecard #liveout{flex:1}
+.stats{gap:16px}.stat{padding:20px 8px}.stat b{font-size:24px}
+/* cataloger: full width, many asset chips per row */
+#cat .glass{padding:26px}
+#catAssets{max-height:330px;gap:9px}
+#catAssets button{padding:10px 16px;font-size:14px}
+#catCats button{font-size:14px;padding:10px 6px}
+.cat-params{gap:14px}
+/* AI terminal: engines wide left, align + signal button right */
+#term{grid-template-columns:minmax(0,1.7fr) minmax(330px,.9fr);
+grid-template-areas:"head head" "pair pair" "eng align" "eng btn" "eng disc";align-items:start}
+#term>*:nth-child(1){grid-area:head}
+#term>*:nth-child(2){grid-area:pair}
+#term>*:nth-child(3){grid-area:eng}
+#term>*:nth-child(4){grid-area:align}
+#term>*:nth-child(5){grid-area:btn}
+#term>*:nth-child(6){grid-area:disc}
+.term-pair{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);
+grid-template-areas:"pair tf" "meta tf";column-gap:26px;align-items:center}
+.term-pair>*:nth-child(1){grid-area:pair}
+.term-pair>*:nth-child(2){grid-area:meta}
+.term-pair>*:nth-child(3){grid-area:tf}
+.eng-grid{gap:150px 18px}
+.eng{padding:18px}.eng b{font-size:15px}.eng .esub{font-size:12.5px}
+.eng .etags span{font-size:12.5px}.eng .ereason{font-size:12.5px}
+.term-ring{width:196px;height:196px}.term-ring .core{width:128px;height:128px}
+.term-ring .core b{font-size:36px}
+.term-price{font-size:27px}
+/* checker: performance left, form right */
+#check{grid-template-columns:minmax(320px,.85fr) minmax(0,1.5fr);
+grid-template-areas:"title title" "perf form";align-items:start}
+#check>*:nth-child(1){grid-area:title}
+#check>*:nth-child(2){grid-area:perf}
+#check>*:nth-child(3){grid-area:form}
+#prem .glass{max-width:920px;margin:26px auto}
+.sig{padding:15px 18px}}
+@media (min-width:1500px){
+main{padding:26px 46px 142px}
+canvas#chart{height:460px}
+.eng-grid{gap:168px 22px}
+.term-ring{width:216px;height:216px}.term-ring .core{width:140px;height:140px}}
+
+/* ===== PC website-preview dashboard (>=1024px): left sidebar + topbar =====
+   Matches blue-fish-trading-website-preview: logo + menu in a dark left
+   sidebar, search topbar, wide chart centre, AI SIGNAL panel right.
+   Only while logged in (bottom nav visible); phone/tablet unchanged. */
+#topSearch,#topLive{display:none}
+@media (min-width:1024px){
+body:has(#bottomnav:not(.hide)) header{margin-left:248px;width:calc(100% - 248px);padding:14px 26px;transform:none}
+body:has(#bottomnav:not(.hide)) header .logo{position:fixed;left:22px;top:20px;z-index:60;width:206px}
+body:has(#bottomnav:not(.hide)) main{margin-left:248px;width:calc(100% - 248px);padding:20px 26px 34px}
+#topSearch{display:block;flex:1;max-width:560px;margin:0 26px}
+#topSearch input{margin:0;padding:11px 16px;border-radius:13px;font-size:14px}
+#topLive{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);
+border-radius:13px;padding:9px 16px;font-size:12.5px;font-weight:800;letter-spacing:.6px;color:#d1fae5}
+#topLive i{width:9px;height:9px;border-radius:50%;background:var(--em2);box-shadow:var(--bloom)}
+nav{left:0;top:0;bottom:0;transform:none;width:248px;height:100dvh;max-width:none;
+grid-template-columns:1fr;align-content:start;gap:6px;padding:104px 16px 110px;border-radius:0;
+border:0;border-right:1px solid rgba(52,211,153,.20);
+background:linear-gradient(180deg,rgba(10,38,27,.55),rgba(3,14,9,.96) 34%,#020a06);
+box-shadow:24px 0 60px -30px rgba(0,0,0,.8),inset -1px 0 0 rgba(255,255,255,.04)}
+nav::before{display:none}
+nav::after{content:"BLUE FISH ENGINE\A Core Active · Live Data";white-space:pre-line;
+position:absolute;left:16px;right:16px;top:auto;bottom:22px;height:auto;padding:14px 16px;
+border-radius:16px;border:1px solid rgba(52,211,153,.30);background:rgba(16,185,129,.08);
+color:#a7f3d0;font-size:12px;font-weight:800;letter-spacing:.8px;line-height:1.7}
+nav button{flex-direction:row;justify-content:flex-start;gap:13px;text-align:left;
+padding:11px 14px;min-height:54px;border-radius:15px;font-size:15px;font-weight:650;color:#b9d9ca}
+nav button b,nav button.on b{width:40px;height:40px;border-radius:12px;flex:0 0 40px}
+nav button b svg{width:22px;height:22px}
+nav button.on{background:linear-gradient(90deg,rgba(16,185,129,.30),rgba(16,185,129,.10));
+box-shadow:inset 3px 0 0 var(--em2),inset 0 1px 0 rgba(255,255,255,.10)}
+nav button.on b{transform:none}
+nav button.on::after{display:none}
+@media (hover:hover){nav button:not(.on):hover{background:rgba(52,211,153,.08)}
+nav button:not(.on):hover b{transform:none}}
+canvas#chart{height:400px}
+#dash{grid-template-columns:minmax(0,1.9fr) minmax(350px,.92fr)}}
+@media (min-width:1600px){canvas#chart{height:480px}}
+
+/* terminal signal history: WIN/LOSS after expiry */
+.tag.win{background:rgba(16,185,129,.22);color:#6ee7b7}
+.tag.loss{background:rgba(251,77,109,.20);color:#fda4af}
+.tag.pending{background:rgba(251,191,36,.16);color:#fcd34d}
+.tag.doji,.tag.nodata{background:rgba(255,255,255,.10);color:#cbd5e1}
+#termHist .sig{margin:8px 0}
+@media (min-width:900px){
+#term{grid-template-areas:"head head" "pair pair" "eng align" "eng btn" "eng disc" "hist hist"}
+#term>*:nth-child(7){grid-area:hist}}
 </style></head><body>
 <header><div class="logo"><div class="mark">BF</div><div><b>LITTLE MATRIX</b><small>BLUE FISH PRIME</small></div></div>
+<div id="topSearch"><input id="assetSearch" list="assetList" placeholder="Search assets, tools, signals…" autocomplete="off" onkeydown="if(event.key==='Enter')topSearchGo()"><datalist id="assetList"></datalist></div>
+<span id="topLive"><i></i>LIVE</span>
 <span id="plan" class="pill">FREE</span></header>
 <main>
 <section id="auth" class="glass authwrap">
@@ -640,6 +762,9 @@ text-shadow:0 1px 0 rgba(255,255,255,.35);box-shadow:0 12px 32px rgba(245,158,11
 </div>
 <button id="termBtn" class="wait" onclick="terminalScan()">SCANNING…</button>
 <p class="term-disc">Not financial advice. Trading involves risk.</p>
+<div class="glass" id="termHistCard"><div class="row"><b>Signal History</b>
+<span class="mut" id="termHistSum"></span></div>
+<div id="termHist"><p class="mut">No signals yet — scan to start. Results (WIN / LOSS) appear after expiry.</p></div></div>
 </section>
 
 <section id="check" class="page hide" style="display:grid;gap:14px">
@@ -729,6 +854,7 @@ async function enter(){if(!token)return;try{const me=await api('/api/me');
  const list=(a.assets||[]).map(x=>typeof x==='string'?x:(x.asset||x.name||'')).filter(Boolean);
  allAssets=list.length?list:CURATED;
  asset.innerHTML=allAssets.map(x=>`<option value="${x}">${x}</option>`).join('');
+ assetList.innerHTML=asset.innerHTML;
  if(allAssets.includes('USDMXN_otc'))asset.value='USDMXN_otc';
  termAsset.innerHTML=asset.innerHTML;termAsset.value=asset.value;
  syncAssetOrb();syncTermOrb();
@@ -737,6 +863,14 @@ async function enter(){if(!token)return;try{const me=await api('/api/me');
  renderCatAssets();
  loadChart();liveSignal()}catch(e){chartmsg&&(chartmsg.textContent=friendly(e));
   if(token&&!allAssets.length){allAssets=CURATED;selectedAssets=new Set(CURATED.slice(0,5));renderCatAssets()}}}
+function topSearchGo(){const q=assetSearch.value.trim().toUpperCase().replace(/[-\s]/g,'_');
+ const hit=allAssets.find(x=>x.toUpperCase()===q)||allAssets.find(x=>x.toUpperCase().replace(/_OTC$/,'')===q.replace(/_OTC$/,''))
+  ||allAssets.find(x=>x.toUpperCase().includes(q.replace(/_OTC$/,'')));
+ if(!hit){assetSearch.value='';assetSearch.placeholder='Asset not found — try USDMXN';return}
+ asset.value=hit;termAsset.value=hit;assetSearch.blur();
+ show('dash',document.querySelector('#bottomnav button'));loadChart()}
+document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){
+ e.preventDefault();const i=document.getElementById('assetSearch');if(i)i.focus()}});
 function show(id,btn){document.querySelectorAll('.page').forEach(x=>x.classList.add('hide'));
  document.getElementById(id).classList.remove('hide');
  document.querySelectorAll('nav button').forEach(x=>x.classList.remove('on'));btn&&btn.classList.add('on');
@@ -750,7 +884,7 @@ const CRYPTO=['BTC','ETH','XRP','LTC','DOGE','SOL','ADA','BNB','TRX','DOT','LINK
 const CURR=new Set('USD EUR GBP JPY AUD CAD CHF NZD BRL BDT INR DZD COP PHP EGP MXN IDR PKR NGN ZAR TRY PLN SEK NOK DKK HKD SGD KRW THB VND MYR RUB UAH ARS CLP PEN KES GHS MAD TND LKR NPR MMK KHR'.split(' '));
 
 /* asset flag symbols: pair flags before asset name (render-only, raw values unchanged) */
-function assetFlags(a){const F={USD:'🇺🇸',EUR:'🇪🇺',GBP:'🇬🇧',JPY:'🇯🇵',AUD:'🇦🇺',CAD:'🇨🇦',CHF:'🇨🇭',NZD:'🇳🇿',CNY:'🇨🇳',BRL:'🇧🇷',BDT:'🇧🇩',INR:'🇮🇳',DZD:'🇩🇿',COP:'🇨🇴',PHP:'🇵🇭',EGP:'🇪🇬',MXN:'🇲🇽',IDR:'🇮🇩',PKR:'🇵🇰',NGN:'🇳🇬',ZAR:'🇿🇦',TRY:'🇹🇷',PLN:'🇵🇱',SEK:'🇸🇪',NOK:'🇳🇴',DKK:'🇩🇰',HKD:'🇭🇰',SGD:'🇸🇬',KRW:'🇰🇷',THB:'🇹🇭',VND:'🇻🇳',MYR:'🇲🇾',RUB:'🇷🇺',UAH:'🇺🇦',ARS:'🇦🇷',CLP:'🇨🇱',PEN:'🇵🇪',KES:'🇰🇪',GHS:'🇬🇭',MAD:'🇲🇦',TND:'🇹🇳',LKR:'🇱🇰',NPR:'🇳🇵',MMK:'🇲🇲',KHR:'🇰🇭',XAU:'🥇',XAG:'🥈',BTC:'₿',ETH:'Ξ',XRP:'XRP',LTC:'Ł',DOGE:'Ð',SOL:'◎',ADA:'₳',BNB:'BNB',DOT:'DOT',LINK:'⬡',TRX:'TRX',AVAX:'AVAX',SHIB:'SHIB',BCH:'BCH',XLM:'XLM',USDT:'₮',USDC:'$'};
+function assetFlags(a){const F=assetFlags.map={USD:'🇺🇸',EUR:'🇪🇺',GBP:'🇬🇧',JPY:'🇯🇵',AUD:'🇦🇺',CAD:'🇨🇦',CHF:'🇨🇭',NZD:'🇳🇿',CNY:'🇨🇳',BRL:'🇧🇷',BDT:'🇧🇩',INR:'🇮🇳',DZD:'🇩🇿',COP:'🇨🇴',PHP:'🇵🇭',EGP:'🇪🇬',MXN:'🇲🇽',IDR:'🇮🇩',PKR:'🇵🇰',NGN:'🇳🇬',ZAR:'🇿🇦',TRY:'🇹🇷',PLN:'🇵🇱',SEK:'🇸🇪',NOK:'🇳🇴',DKK:'🇩🇰',HKD:'🇭🇰',SGD:'🇸🇬',KRW:'🇰🇷',THB:'🇹🇭',VND:'🇻🇳',MYR:'🇲🇾',RUB:'🇷🇺',UAH:'🇺🇦',ARS:'🇦🇷',CLP:'🇨🇱',PEN:'🇵🇪',KES:'🇰🇪',GHS:'🇬🇭',MAD:'🇲🇦',TND:'🇹🇳',LKR:'🇱🇰',NPR:'🇳🇵',MMK:'🇲🇲',KHR:'🇰🇭',XAU:'🥇',XAG:'🥈',BTC:'₿',ETH:'Ξ',XRP:'XRP',LTC:'Ł',DOGE:'Ð',SOL:'◎',ADA:'₳',BNB:'BNB',DOT:'DOT',LINK:'⬡',TRX:'TRX',AVAX:'AVAX',SHIB:'SHIB',BCH:'BCH',XLM:'XLM',USDT:'₮',USDC:'$'};
  const I={US30:'🇺🇸',NAS100:'🇺🇸',US100:'🇺🇸',SPX500:'🇺🇸',US500:'🇺🇸',GER40:'🇩🇪',DE40:'🇩🇪',UK100:'🇬🇧',JP225:'🇯🇵',JPN225:'🇯🇵',AUS200:'🇦🇺',FRA40:'🇫🇷',ESP35:'🇪🇸',ITA40:'🇮🇹',HK50:'🇭🇰',CHINA50:'🇨🇳',EU50:'🇪🇺',VIX:'📊'};
  let s=String(a||'').trim().toUpperCase().replace(/[-_]OTC$/,'').replace(/[^A-Z0-9]/g,'');
  if(I[s])return [I[s]];
@@ -758,8 +892,26 @@ function assetFlags(a){const F={USD:'🇺🇸',EUR:'🇪🇺',GBP:'🇬🇧',JPY
  for(const c of codes){if(s.startsWith(c)){const r=s.slice(c.length);
   if(!r)return [F[c]];if(F[r])return [F[c],F[r]]}}
  return ['📊']}
+assetFlags('USD'); /* build assetFlags.map once for badge/parts */
 function assetFlag(a){return assetFlags(a).join('')}
-function assetFlagBadge(a,cls){return `<span class="asset-flag ${cls||''}" aria-hidden="true">${assetFlags(a).map(f=>`<span class="flag-orb${/^[A-Z]{2,}$/.test(f)?' sym':''}"><i>${f}</i></span>`).join('')}</span>`}
+/* Windows Chrome/Edge has no flag emoji: regional-indicator pairs render as
+   plain letters (US/MX) instead of flags. Badges therefore use real flag
+   images (flagcdn) inside the same 3D orb; the ISO code sits behind the
+   image as fallback if the image cannot load. Emoji assetFlag() stays for
+   plain-text labels on phone. Crypto/metal symbols stay as text glyphs. */
+const FLAG_ISO={USD:'us',EUR:'eu',GBP:'gb',JPY:'jp',AUD:'au',CAD:'ca',CHF:'ch',NZD:'nz',CNY:'cn',BRL:'br',BDT:'bd',INR:'in',DZD:'dz',COP:'co',PHP:'ph',EGP:'eg',MXN:'mx',IDR:'id',PKR:'pk',NGN:'ng',ZAR:'za',TRY:'tr',PLN:'pl',SEK:'se',NOK:'no',DKK:'dk',HKD:'hk',SGD:'sg',KRW:'kr',THB:'th',VND:'vn',MYR:'my',RUB:'ru',UAH:'ua',ARS:'ar',CLP:'cl',PEN:'pe',KES:'ke',GHS:'gh',MAD:'ma',TND:'tn',LKR:'lk',NPR:'np',MMK:'mm',KHR:'kh',US30:'us',NAS100:'us',US100:'us',SPX500:'us',US500:'us',GER40:'de',DE40:'de',UK100:'gb',JP225:'jp',JPN225:'jp',AUS200:'au',FRA40:'fr',ESP35:'es',ITA40:'it',HK50:'hk',CHINA50:'cn',EU50:'eu'};
+function assetParts(a){const F=assetFlags.map;let s=String(a||'').trim().toUpperCase().replace(/[-_]OTC$/,'').replace(/[^A-Z0-9]/g,'');
+ if(FLAG_ISO[s]&&!/^[A-Z]{6}$/.test(s))return [s];
+ const codes=Object.keys(F).sort((x,y)=>y.length-x.length);
+ for(const c of codes){if(s.startsWith(c)){const r=s.slice(c.length);
+  if(!r)return [c];if(F[r])return [c,r]}}
+ return []}
+function assetFlagBadge(a,cls){const parts=assetParts(a);
+ const orbs=parts.length?parts.map(k=>FLAG_ISO[k]
+  ?`<span class="flag-orb"><em>${FLAG_ISO[k].toUpperCase()}</em><img src="https://flagcdn.com/w80/${FLAG_ISO[k]}.png" alt="" loading="lazy" onerror="this.remove()"></span>`
+  :`<span class="flag-orb${/^[A-Z]{2,}$/.test(assetFlags.map[k])?' sym':''}"><i>${assetFlags.map[k]}</i></span>`).join('')
+  :'<span class="flag-orb"><i>📊</i></span>';
+ return `<span class="asset-flag ${cls||''}" aria-hidden="true">${orbs}</span>`}
 function syncAssetOrb(){const el=document.getElementById('assetOrb');if(el)el.innerHTML=assetFlagBadge(asset.value||'USDMXN_otc')}
 function assetLabelHtml(a,dash,cls){const n=dash?String(a).replace(/_otc$/i,'-OTC'):a;return assetFlagBadge(a,cls)+' '+n}
 function assetLabel(a,dash){const n=dash?String(a).replace(/_otc$/i,'-OTC'):a;
@@ -998,11 +1150,49 @@ async function terminalScan(){
   termBtn.className=d.signal.toLowerCase();
   termBtn.textContent=d.signal==='WAIT'?'WAIT · NO ALIGNMENT':
    (d.signal==='CALL'?'▲ CALL':'▼ PUT')+' · ENTRY '+d.entry_time;
+  addTermHist(d);
  }catch(e){termReason.innerHTML='<span class="msg err">'+esc(friendly(e))+'</span>';
   termAgree.textContent='—';termAgreeSub.textContent='NO LIVE DATA';
   termBtn.className='wait';termBtn.textContent='SCAN AGAIN'}
  cards.forEach(c=>c&&c.classList.remove('scanning'));
  termWrap.classList.remove('fast');termBusy=false}
+
+/* terminal history: every CALL/PUT is saved; after expiry the server judges
+   WIN/LOSS (MTG1-aware) from live candles and the row updates in place. */
+let termHist=[];try{termHist=JSON.parse(localStorage.getItem('bf_term_history')||'[]')}catch(e){termHist=[]}
+function saveTermHist(){try{localStorage.setItem('bf_term_history',JSON.stringify(termHist.slice(0,30)))}catch(e){}}
+function renderTermHist(){
+ const el=document.getElementById('termHist');if(!el)return;
+ const w=termHist.filter(x=>x.result==='WIN').length,l=termHist.filter(x=>x.result==='LOSS').length;
+ termHistSum.textContent=termHist.length?(w+'W · '+l+'L'+(w+l?' · '+Math.round(100*w/(w+l))+'%':'')):'';
+ el.innerHTML=termHist.length?termHist.map(x=>{
+  const r=x.result||'PENDING',cls=r.toLowerCase().replace(' ','');
+  return `<div class="sig"><span><b>${assetFlagBadge(x.asset,'sm')} ${esc(x.asset)}</b>
+  <small>Entry ${esc(x.entry_time)} → Expiry ${esc(x.expiry_time)} · M${x.tf}${x.stage?' · '+esc(x.stage):''}</small></span>
+  <span class="tag ${x.signal.toLowerCase()}">${x.signal==='CALL'?'▲':'▼'} ${x.signal}</span>
+  <span class="tag ${cls}">${r==='WIN'?'✅ WIN':r==='LOSS'?'❌ LOSS':r}</span></div>`}).join('')
+  :'<p class="mut">No signals yet — scan to start. Results (WIN / LOSS) appear after expiry.</p>'}
+function addTermHist(d){
+ if(d.signal!=='CALL'&&d.signal!=='PUT')return;
+ const key=d.asset+'|'+d.entry_date+'|'+d.entry_time+'|'+d.tf;
+ const old=termHist.find(x=>x.key===key);
+ const item={key,asset:d.asset,tf:d.tf,signal:d.signal,entry_time:d.entry_time,
+  expiry_time:d.expiry_time,entry_date:d.entry_date,expiry_ts:d.expiry_ts,
+  confidence:d.confidence,result:old?old.result:'PENDING',stage:old?old.stage:null};
+ termHist=[item,...termHist.filter(x=>x.key!==key)].slice(0,30);
+ saveTermHist();renderTermHist()}
+let termHistBusy=false;
+async function pollTermHist(){
+ if(termHistBusy||!token)return;
+ const due=termHist.filter(x=>(!x.result||x.result==='PENDING')&&x.expiry_ts&&Date.now()/1000>=x.expiry_ts);
+ if(!due.length)return;termHistBusy=true;
+ for(const x of due.slice(0,6)){
+  try{const r=await api('/api/terminal-result?asset='+encodeURIComponent(x.asset)+
+   '&date='+x.entry_date+'&entry='+x.entry_time+'&tf='+x.tf+'&signal='+x.signal);
+   if(r.result&&r.result!=='PENDING'){x.result=r.result;x.stage=r.stage}}
+  catch(e){/* keep PENDING, retry next poll */}}
+ saveTermHist();renderTermHist();termHistBusy=false}
+renderTermHist();pollTermHist();setInterval(pollTermHist,15000);
 setInterval(()=>{ // entry countdown + auto-rescan on new candle while visible
  const total=termTf*60,now=Date.now()/1000,remain=total-(now%total);
  const secs=termEntry?Math.max(0,Math.ceil((termEntry-Date.now())/1000)):Math.ceil(remain);

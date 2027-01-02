@@ -214,3 +214,49 @@ assert _contrast('#2a1802','#fbbf24')>=4.5
 m=re.search(r'bf-v(\d+)',sw)
 assert m and int(m.group(1))>=13,'SW cache not bumped past bf-v12'
 print("SIGNAL BAR CONTRAST OK")
+
+# --- PC full-screen wide layout + Windows flag images + preview sidebar ---
+assert '@media (min-width:900px)' in css and 'max-width:none' in css
+assert 'grid-template-areas:"greet greet" "chart live" "stats live"' in css,'desktop dashboard grid missing'
+assert '@media (min-width:1024px)' in css and 'width:248px' in css,'PC sidebar missing'
+assert 'body:has(#bottomnav:not(.hide))' in css,'sidebar layout must only apply logged in'
+assert 'id="assetSearch"' in html and 'function topSearchGo()' in html and 'assetList.innerHTML' in html,'topbar search not wired'
+assert 'flagcdn.com/w80/' in html and 'FLAG_ISO' in html,'Windows flag images missing'
+if shutil.which('node'):
+    i=html.index('function assetFlags');k=html.index('function assetLabel(',i)
+    js=html[i:k]+";console.log(JSON.stringify([assetFlagBadge('USDMXN_otc'),assetFlagBadge('ETHUSD'),assetFlagBadge('US30'),assetFlagBadge('XXXXXX')]))"
+    badges=json.loads(subprocess.check_output(['node','-e',js],text=True))
+    assert 'flagcdn.com/w80/us.png' in badges[0] and 'flagcdn.com/w80/mx.png' in badges[0],badges[0]
+    assert '🇺🇸' not in badges[0] and '🇲🇽' not in badges[0],'badge must not rely on flag emoji (Windows)'
+    assert 'Ξ' in badges[1] and 'flagcdn.com/w80/us.png' in badges[1],badges[1]
+    assert badges[2].count('flag-orb')==1 and 'flagcdn.com/w80/us.png' in badges[2],badges[2]
+    assert '📊' in badges[3],badges[3]
+m=re.search(r'bf-v(\d+)',open(os.path.join(os.path.dirname(__file__),'..','static','sw.js')).read())
+assert m and int(m.group(1))>=14,'SW cache not bumped past bf-v13'
+print("PC WIDE LAYOUT + WINDOWS FLAGS OK")
+
+# --- terminal history WIN/LOSS after expiry ---
+import importlib.util
+_spec=importlib.util.spec_from_file_location('bf_server',os.path.join(os.path.dirname(__file__),'..','server.py'))
+_srv=importlib.util.module_from_spec(_spec);_spec.loader.exec_module(_srv)
+from datetime import datetime,timedelta,timezone
+_D=timezone(timedelta(hours=6))
+def _c(t,o,c): return {"time":t,"open":o,"high":max(o,c),"low":min(o,c),"close":c}
+_now=datetime(2027,1,2,17,10,30,tzinfo=_D)
+# CALL wins on entry candle
+assert _srv.judge_terminal([_c('17:05',10,11)],'17:05',1,'CALL',_now)=={"result":"WIN","stage":"M1"}
+# CALL loses entry, wins MTG1
+assert _srv.judge_terminal([_c('17:05',10,9),_c('17:06',9,10)],'17:05',1,'CALL',_now)=={"result":"WIN","stage":"MTG1"}
+# PUT loses both -> LOSS MTG1
+assert _srv.judge_terminal([_c('17:05',10,11),_c('17:06',11,12)],'17:05',1,'PUT',_now)=={"result":"LOSS","stage":"MTG1"}
+# DOJI verbatim
+assert _srv.judge_terminal([_c('17:05',10,10)],'17:05',1,'CALL',_now)=={"result":"DOJI","stage":"M1"}
+# not expired yet -> PENDING; missing candle long after -> NO DATA
+assert _srv.judge_terminal([_c('17:05',10,11)],'17:09',1,'CALL',_now)["result"]=="PENDING"
+assert _srv.judge_terminal([], '17:00',1,'CALL',_now)=={"result":"NO DATA","stage":"M1"}
+# M5 block aggregation: open of first, close of last
+_m5=[_c('17:05',10,10.5),_c('17:06',10.5,10.4),_c('17:07',10.4,10.6),_c('17:08',10.6,10.7),_c('17:09',10.7,11)]
+assert _srv.judge_terminal(_m5,'17:05',5,'CALL',_now)=={"result":"WIN","stage":"M1"}
+for x in ['id="termHist"','Signal History','bf_term_history','/api/terminal-result','addTermHist(d)','pollTermHist']:
+    assert x in html,x
+print("TERMINAL HISTORY WIN/LOSS OK")

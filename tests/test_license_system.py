@@ -1,4 +1,5 @@
 import os
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -66,6 +67,37 @@ class LicenseStoreTest(unittest.TestCase):
         self.assertIsNone(self.store.authenticate(raw2)[1])
         _, err = self.store.authenticate(raw2)
         self.assertEqual(err["error"], "daily_limit_exceeded")
+
+    def test_psycopg2_style_connection_without_execute(self):
+        # Regression: psycopg2 connections have no .execute() shortcut
+        # (sqlite3 does) — production raised AttributeError on every
+        # license DB call. Simulate that shape over the same SQLite file.
+        db_path = os.path.join(self.tmp.name, "licenses.db")
+
+        class Psycopg2LikeConnection:
+            def __init__(self):
+                self._conn = sqlite3.connect(db_path)
+            # deliberately no execute() method, like psycopg2
+            def cursor(self):
+                return self._conn.cursor()
+            def commit(self):
+                self._conn.commit()
+            def rollback(self):
+                self._conn.rollback()
+            def close(self):
+                self._conn.close()
+
+        self.assertFalse(hasattr(Psycopg2LikeConnection(), "execute"))
+        self.store._connect = Psycopg2LikeConnection
+        self.store._init_db()  # CREATE TABLE path
+        raw, row = self.store.create_key("PG Buyer", days=30)
+        got, err = self.store.authenticate(raw)
+        self.assertIsNone(err)
+        self.assertEqual(got["buyer"], "PG Buyer")
+        self.assertEqual(len(self.store.list_keys()), 1)
+        self.store.set_revoked(row["id"], True)
+        _, err = self.store.authenticate(raw)
+        self.assertEqual(err["error"], "api_key_revoked")
 
     def test_admin_cookie_and_csrf(self):
         os.environ["LICENSE_ADMIN_PASSWORD"] = "test-admin-pw"

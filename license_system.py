@@ -128,40 +128,72 @@ class LicenseStore:
     def _ph(self):
         return "%s" if self.database_url else "?"
 
+    @staticmethod
+    def _run(conn, sql, params=()):
+        # psycopg2 connections have no .execute() shortcut (sqlite3 does);
+        # always go through a cursor so both backends work.
+        cur = conn.cursor()
+        cur.execute(sql, params)
+        return cur
+
     def _init_db(self):
         id_type = "SERIAL PRIMARY KEY" if self.database_url \
             else "INTEGER PRIMARY KEY AUTOINCREMENT"
-        with self._lock, self._connect() as conn:
-            conn.execute(
-                f"""CREATE TABLE IF NOT EXISTS api_licenses (
-                    id {id_type},
-                    buyer TEXT NOT NULL,
-                    key_hash TEXT NOT NULL UNIQUE,
-                    key_prefix TEXT NOT NULL,
-                    plan_days INTEGER NOT NULL DEFAULT 30,
-                    created_at TEXT NOT NULL,
-                    expires_at TEXT NOT NULL,
-                    revoked INTEGER NOT NULL DEFAULT 0,
-                    rate_per_min INTEGER NOT NULL DEFAULT 60,
-                    daily_limit INTEGER NOT NULL DEFAULT 10000,
-                    requests_today INTEGER NOT NULL DEFAULT 0,
-                    requests_day TEXT NOT NULL DEFAULT '',
-                    total_requests INTEGER NOT NULL DEFAULT 0,
-                    last_used_at TEXT
-                )""")
-            conn.commit()
+        with self._lock:
+            conn = self._connect()
+            try:
+                cur = self._run(
+                    conn,
+                    f"""CREATE TABLE IF NOT EXISTS api_licenses (
+                        id {id_type},
+                        buyer TEXT NOT NULL,
+                        key_hash TEXT NOT NULL UNIQUE,
+                        key_prefix TEXT NOT NULL,
+                        plan_days INTEGER NOT NULL DEFAULT 30,
+                        created_at TEXT NOT NULL,
+                        expires_at TEXT NOT NULL,
+                        revoked INTEGER NOT NULL DEFAULT 0,
+                        rate_per_min INTEGER NOT NULL DEFAULT 60,
+                        daily_limit INTEGER NOT NULL DEFAULT 10000,
+                        requests_today INTEGER NOT NULL DEFAULT 0,
+                        requests_day TEXT NOT NULL DEFAULT '',
+                        total_requests INTEGER NOT NULL DEFAULT 0,
+                        last_used_at TEXT
+                    )""")
+                cur.close()
+                conn.commit()
+            finally:
+                conn.close()
 
     def _rows(self, sql, params=()):
-        with self._lock, self._connect() as conn:
-            cur = conn.execute(sql, params)
-            cols = [d[0] for d in cur.description]
-            return [dict(zip(cols, row)) for row in cur.fetchall()]
+        with self._lock:
+            conn = self._connect()
+            try:
+                cur = self._run(conn, sql, params)
+                try:
+                    cols = [d[0] for d in cur.description]
+                    return [dict(zip(cols, row)) for row in cur.fetchall()]
+                finally:
+                    cur.close()
+            finally:
+                conn.close()
 
     def _exec(self, sql, params=()):
-        with self._lock, self._connect() as conn:
-            cur = conn.execute(sql, params)
-            conn.commit()
-            return cur
+        with self._lock:
+            conn = self._connect()
+            try:
+                cur = self._run(conn, sql, params)
+                try:
+                    rowcount = cur.rowcount
+                finally:
+                    cur.close()
+                conn.commit()
+                return rowcount
+            except Exception:
+                conn.rollback()
+                raise
+            finally:
+                conn.close()
 
     # -- CRUD ----------------------------------------------------------
     def create_key(self, buyer, days=30, rate_per_min=60, daily_limit=10000):

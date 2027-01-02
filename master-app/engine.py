@@ -133,11 +133,12 @@ def cataloger(candles_by_asset_day, assets, winrate=80, gale=1, max_per_hour=6, 
 def _clamp(x): return max(-1.0,min(1.0,x))
 def _dir(score,bar=0.22):
     return "CALL" if score>=bar else ("PUT" if score<=-bar else "WAIT")
-def _eng(key,name,sub,tags,score,reason):
+def _eng(key,name,sub,tags,score,reason,spark=None):
     score=_clamp(score)
+    sp=[round(float(x),6) for x in (spark or [])][-24:]
     return {"key":key,"name":name,"sub":sub,"tags":tags,"signal":_dir(score),
             "score":round(score,3),"confidence":round(50+abs(score)*46),
-            "reason":reason}
+            "reason":reason,"spark":sp}
 
 def aggregate_tf(candles,tf):
     """Resample 1m candles into tf-minute buckets aligned to clock minute."""
@@ -163,7 +164,7 @@ def _swings(cs,n=2):
         if all(cs[i]["low"]<=cs[j]["low"] for j in range(i-n,i+n+1) if j!=i): lo.append((i,cs[i]["low"]))
     return hi,lo
 
-def terminal(candles,tf=1):
+def terminal(candles,tf=1,weights=None):
     """AI Terminal: 4 independent engines on live candles + agreement gate.
     Own implementation of public concepts (MSC-C own method; SMC FVG/OB/BOS;
     RSI/MFI/BB/ATR momentum; swing S/R + liquidity sweep + EMA levels).
@@ -173,6 +174,13 @@ def terminal(candles,tf=1):
         return {"signal":"WAIT","agreement":0,"agree":0,"engines":[],
                 "reason":"Not enough live candles yet"}
     closes=[c["close"] for c in cs];price=closes[-1]
+    _e20=ema(closes,20)
+    spark_msc=closes[-24:]
+    _cum=0.0;spark_smc=[]
+    for c in cs[-24:]:
+        _cum+=c["close"]-c["open"];spark_smc.append(_cum)
+    spark_mom=[closes[i]-closes[i-1] if i else 0.0 for i in range(max(0,len(closes)-24),len(closes))]
+    spark_lvl=[closes[i]-_e20[i] for i in range(max(0,len(closes)-24),len(closes))]
     rng=(max(c["high"] for c in cs[-60:])-min(c["low"] for c in cs[-60:])) or 1e-12
     engines=[]
     # 1) MSC-C Trend — multi-window coherence (15/30/60/120)
@@ -183,7 +191,7 @@ def terminal(candles,tf=1):
     msc,_info=msc_score(cs)
     engines.append(_eng("msc","MSC-C","Trend · multi-window coherence",
         ["15m","30m","60m","120m"],0.65*msc+0.35*(sum(votes.values())/4),
-        "Windows "+" ".join(f"{w}m:{'▲' if v>0 else '▼' if v<0 else '—'}" for w,v in votes.items())))
+        "Windows "+" ".join(f"{w}m:{'▲' if v>0 else '▼' if v<0 else '—'}" for w,v in votes.items()),spark_msc))
     # 2) SMC Structure — FVG + order block + BOS/CHoCH
     fvg=0.0
     for i in range(max(2,len(cs)-12),len(cs)):
@@ -204,7 +212,7 @@ def terminal(candles,tf=1):
         bos=_clamp(((price-lo[-1][1])/max(hi[-1][1]-lo[-1][1],1e-12)-0.5)*1.2)
     engines.append(_eng("smc","SMC","Structure · FVG · OB · BOS",
         ["FVG","OB","BOS","CHoCH"],0.4*fvg+0.3*ob+0.3*bos,
-        f"FVG {'bullish' if fvg>0 else 'bearish' if fvg<0 else 'none'} · OB {'demand' if ob>0 else 'supply' if ob<0 else '—'} · {'BOS up' if bos>=1 else 'BOS down' if bos<=-1 else 'inside range'}"))
+        f"FVG {'bullish' if fvg>0 else 'bearish' if fvg<0 else 'none'} · OB {'demand' if ob>0 else 'supply' if ob<0 else '—'} · {'BOS up' if bos>=1 else 'BOS down' if bos<=-1 else 'inside range'}",spark_smc))
     # 3) Momentum — RSI + MFI + Bollinger position + ATR expansion
     r=rsi(closes)
     pos=neg=0.0
@@ -228,7 +236,7 @@ def terminal(candles,tf=1):
     if r<28 or mfi<20: mom+=0.25
     engines.append(_eng("mom","Momentum","RSI · money flow · volatility",
         ["RSI","MFI","BB","ATR"],mom,
-        f"RSI {r:.0f} · MFI {mfi:.0f} · BB z {z:+.1f} · ATR {'expanding' if atr>atr_base else 'quiet'}"))
+        f"RSI {r:.0f} · MFI {mfi:.0f} · BB z {z:+.1f} · ATR {'expanding' if atr>atr_base else 'quiet'}",spark_mom))
     # 4) Levels — swing support/resistance + liquidity sweep + EMA
     lvl=0.0;notes=[]
     if hi and lo:
@@ -244,24 +252,47 @@ def terminal(candles,tf=1):
     lvl+=0.3*(1 if price>e50 else -1 if price<e50 else 0)+0.2*(1 if e50>e200 else -1 if e50<e200 else 0)
     notes.append("above EMA50" if price>e50 else "below EMA50")
     engines.append(_eng("lvl","Levels","Support · resistance · liquidity",
-        ["Sup","Res","Liq","EMA"],lvl," · ".join(notes)))
+        ["Sup","Res","Liq","EMA"],lvl," · ".join(notes),spark_lvl))
     # agreement gate — never forced
     calls=sum(e["signal"]=="CALL" for e in engines)
     puts=sum(e["signal"]=="PUT" for e in engines)
     agree=max(calls,puts)
-    total=sum(e["score"] for e in engines)
-    weight=sum(abs(e["score"]) for e in engines) or 1
+    wts={}
+    for e in engines:
+        try: w=float((weights or {}).get(e["key"],1.0))
+        except Exception: w=1.0
+        wts[e["key"]]=max(0.7,min(1.3,w));e["weight"]=round(wts[e["key"]],2)
+    total=sum(e["score"]*wts[e["key"]] for e in engines)
+    weight=sum(abs(e["score"])*wts[e["key"]] for e in engines) or 1
     agreement=round(abs(total)/weight*100)
-    if agree>=3 and abs(total)/4>=0.22:
+    mom_e=next(e for e in engines if e["key"]=="mom")
+    lead="CALL" if calls>puts else "PUT"
+    mom_ok=mom_e["score"]*(1 if lead=="CALL" else -1)>=0.20
+    if agree>=3 and mom_ok and abs(total)/sum(wts.values())>=0.22:
         signal="CALL" if calls>puts else "PUT"
         confidence=min(96,round(58+agreement*0.38))
         reason=f"{agree} of 4 engines agree"
     else:
         signal="WAIT";confidence=round(40+agreement*0.3)
-        reason="Engines not aligned — waiting for agreement"
+        reason=("Momentum not aligned — quality gate holding signal"
+                if agree>=3 and not mom_ok else
+                "Engines not aligned — waiting for agreement")
+    # blocker: engine(s) holding the signal back (opposite vote, else WAIT)
+    if signal in ("CALL","PUT"):
+        blockers=[e for e in engines if e["signal"] not in (signal,"WAIT")]
+    else:
+        lead="CALL" if calls>=puts else "PUT"
+        blockers=[e for e in engines if e["signal"]!=lead]
+    blocker=None
+    if blockers:
+        b=max(blockers,key=lambda e:abs(e["score"]))
+        blocker={"key":b["key"],"name":b["name"],"signal":b["signal"],"reason":b["reason"]}
+        if signal=="WAIT":
+            reason=(f"{b['name']} {b['signal']} — {b['reason']}; "
+                    "waiting for agreement")
     return {"signal":signal,"confidence":confidence,"agreement":agreement,
             "agree":agree,"calls":calls,"puts":puts,"engines":engines,
-            "reason":reason,"price":price,"tf":tf}
+            "reason":reason,"price":price,"tf":tf,"blocker":blocker}
 
 def check_list(signals, candles_by_asset):
     """signals: [{asset,time,direction}]; candles_by_asset {asset:[candles target day]}

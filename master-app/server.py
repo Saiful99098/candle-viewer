@@ -89,6 +89,17 @@ def _get_candles_live(asset,date=None):
     if not candles: raise LiveDataError("live_data_empty: no candles for "+asset)
     return candles,False
 
+def _weights(q):
+    """Per-engine weights from client history stats, bounded in engine."""
+    out={}
+    for k in ("msc","smc","mom","lvl"):
+        v=q.get("w_"+k,[None])[0]
+        if v is not None:
+            try: out[k]=float(v)
+            except ValueError: pass
+    return out
+
+_BEST_CACHE={}
 def get_payouts():
     if not DATA_KEY: return {}
     try:
@@ -210,7 +221,28 @@ class H(BaseHTTPRequestHandler):
                 "entry_date":entry.strftime("%Y-%m-%d"),
                 "entry_ts":int(entry.timestamp()),
                 "expiry_ts":int((entry+timedelta(minutes=tf)).timestamp()),
-                **engine.terminal(candles,tf)})
+                **engine.terminal(candles,tf,_weights(q))})
+        if p.path=="/api/terminal-best":
+            if not self.require(): return
+            try: tf=max(1,min(5,int(q.get("tf",["1"])[0])))
+            except ValueError: tf=1
+            if tf not in (1,2,3,5): tf=1
+            assets=[a for a in q.get("assets",[""])[0].split(",") if a][:12]
+            if not assets: return self.send_json({"error":"no_assets"},400)
+            ck=(tuple(assets),tf)
+            if ck in _BEST_CACHE and time.time()-_BEST_CACHE[ck][0]<60:
+                return self.send_json(_BEST_CACHE[ck][1])
+            results=[]
+            for a in assets:
+                try: candles,_=get_candles(a)
+                except LiveDataError: continue
+                t=engine.terminal(candles,tf,_weights(q))
+                results.append({"asset":a,"signal":t["signal"],"agree":t["agree"],
+                                "agreement":t["agreement"],"confidence":t["confidence"]})
+            results.sort(key=lambda r:(r["signal"]=="WAIT",-r["agree"],-r["agreement"]))
+            out={"tf":tf,"results":results,"best":results[0] if results else None}
+            _BEST_CACHE[ck]=(time.time(),out)
+            return self.send_json(out)
         if p.path=="/api/terminal-result":
             if not self.require(): return
             asset=q.get("asset",["USDMXN_otc"])[0]

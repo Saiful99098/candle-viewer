@@ -556,13 +556,15 @@ grid-template-areas:"greet greet" "chart live" "stats live";align-items:stretch}
 .cat-params{gap:14px}
 /* AI terminal: engines wide left, align + signal button right */
 #term{grid-template-columns:minmax(0,1.7fr) minmax(330px,.9fr);
-grid-template-areas:"head head" "pair pair" "eng align" "eng btn" "eng disc";align-items:start}
+grid-template-areas:"head head" "pair pair" "eng align" "eng btn" "eng best" "eng disc" "hist hist";align-items:start}
 #term>*:nth-child(1){grid-area:head}
 #term>*:nth-child(2){grid-area:pair}
 #term>*:nth-child(3){grid-area:eng}
 #term>*:nth-child(4){grid-area:align}
 #term>*:nth-child(5){grid-area:btn}
-#term>*:nth-child(6){grid-area:disc}
+#term>*:nth-child(6){grid-area:best}
+#term>*:nth-child(7){grid-area:disc}
+#term>*:nth-child(8){grid-area:hist}
 .term-pair{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);
 grid-template-areas:"pair tf" "meta tf";column-gap:26px;align-items:center}
 .term-pair>*:nth-child(1){grid-area:pair}
@@ -633,7 +635,7 @@ canvas#chart{height:400px}
 .tag.doji,.tag.nodata{background:rgba(255,255,255,.10);color:#cbd5e1}
 #termHist .sig{margin:8px 0}
 @media (min-width:900px){
-#term{grid-template-areas:"head head" "pair pair" "eng align" "eng btn" "eng disc" "hist hist"}
+#term{grid-template-areas:"head head" "pair pair" "eng align" "eng btn" "eng best" "eng disc" "hist hist" "hist hist"}
 #term>*:nth-child(7){grid-area:hist}}
 
 /* ===== PC dashboard same-to-same as website preview ===== */
@@ -921,6 +923,75 @@ body:has(#bottomnav:not(.hide)) header .logo{left:22px;top:20px;width:268px}
 .pchist .viewall{width:auto!important;flex:0 0 auto!important;margin-left:auto}
 .pcstat .spark{width:96px}
 }
+
+/* ===== premium sidebar icons + stats preview + terminal smart ===== */
+@media (min-width:1024px){
+.pcmenu b,.pcmenu.on b{width:40px;height:40px;flex:0 0 40px;border-radius:13px!important;
+background:linear-gradient(150deg,rgba(255,255,255,.14),rgba(16,185,129,.10) 55%,rgba(0,0,0,.35))!important;
+border:1px solid rgba(110,231,183,.28)!important;
+box-shadow:inset 0 1px 0 rgba(255,255,255,.35),inset 0 -6px 10px rgba(0,0,0,.45),0 6px 14px rgba(0,0,0,.5),0 0 0 1px rgba(0,0,0,.4)!important;
+display:grid;place-items:center;position:relative;overflow:hidden;transition:transform .15s}
+.pcmenu b::after{content:"";position:absolute;inset:0;background:linear-gradient(115deg,transparent 30%,rgba(255,255,255,.22) 48%,transparent 62%)}
+.pcmenu:hover b{transform:translateY(-2px) scale(1.05)}
+.pcmenu.on b{background:linear-gradient(150deg,#6ee7b7,#10b981 55%,#047857)!important;
+box-shadow:inset 0 1px 0 rgba(255,255,255,.6),inset 0 -7px 12px rgba(0,0,0,.35),0 8px 20px rgba(16,185,129,.45)!important}
+.pcmenu b svg{width:21px;height:21px;stroke:#a7f3d0;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 2px 3px rgba(0,0,0,.6))}
+.pcmenu.on b svg{stroke:#04241a}
+.enginecard .crown{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:11px;color:#fde68a;
+background:linear-gradient(150deg,rgba(253,224,71,.35),rgba(180,83,9,.25));border:1px solid rgba(253,224,71,.45);
+box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 6px 14px rgba(0,0,0,.5)}
+/* stats cards: preview same-to-same */
+.pcstat{grid-template-columns:56px 1fr;grid-template-areas:"icon label" "icon value" "icon sub";
+column-gap:16px;padding:18px 22px;min-height:112px;border-radius:18px;
+background:linear-gradient(160deg,#0b100d,#050807);border:1px solid rgba(255,255,255,.08)}
+.pcstat .sticon{width:52px;height:52px;border-radius:16px;display:grid;place-items:center;color:#34d399;
+background:radial-gradient(circle at 32% 26%,rgba(52,211,153,.32),rgba(6,40,28,.9) 70%);
+border:1px solid rgba(52,211,153,.35);
+box-shadow:inset 0 1px 0 rgba(255,255,255,.3),inset 0 -8px 14px rgba(0,0,0,.5),0 8px 18px rgba(0,0,0,.5)}
+.pcstat .sticon svg{width:27px;height:27px}
+.pcstat>span:nth-child(2){font-size:15.5px;color:#e6f4ec;align-self:end}
+.pcstat b{font-size:37px;font-weight:800;letter-spacing:-.5px}
+.pcstat small{font-size:13px;color:#9db8ab}
+.pcstat small.call{color:#34d399;font-weight:700}
+.pcstat .spark{right:16px;bottom:14px;width:118px;height:44px;stroke:#34d399;stroke-width:2;
+filter:drop-shadow(0 0 6px rgba(52,211,153,.55))}
+.pcstat .spark .area{fill:rgba(52,211,153,.14);stroke:none}
+.pcstat .globe{width:128px;height:128px;right:-18px;bottom:-30px;opacity:.8;
+background:radial-gradient(circle at 38% 34%,rgba(52,211,153,.5),rgba(4,30,20,.15) 62%,transparent 72%),
+repeating-radial-gradient(circle at 50% 50%,rgba(110,231,183,.35) 0 1px,transparent 1px 9px)}
+}
+/* terminal smart: fish core, sonar, blocker, sparkline, best banner */
+.term-ring .core{position:relative}
+.term-fish{width:44px;height:30px;margin:0 auto 2px;display:block;color:#34d399;
+filter:drop-shadow(0 0 10px currentColor);transition:color .4s}
+.term-wrap.sig-put .term-fish{color:#fb4d6d}
+.term-wrap.sig-wait .term-fish{color:#fbbf24}
+.term-wrap.sig-put .term-ring .core{border-color:rgba(251,77,109,.55);
+box-shadow:inset 0 2px 10px rgba(255,255,255,.12),inset 0 -14px 26px rgba(0,0,0,.6),0 0 44px -6px rgba(251,77,109,.6)}
+.term-wrap.sig-wait .term-ring .core{border-color:rgba(251,191,36,.5);
+box-shadow:inset 0 2px 10px rgba(255,255,255,.12),inset 0 -14px 26px rgba(0,0,0,.6),0 0 44px -6px rgba(251,191,36,.55)}
+.sonar{position:absolute;left:50%;top:50%;width:150px;height:150px;border-radius:50%;
+transform:translate(-50%,-50%) scale(.4);border:2px solid rgba(52,211,153,.5);
+opacity:0;pointer-events:none;z-index:2}
+.term-wrap.fast .sonar{animation:sonarPulse 1.5s ease-out infinite}
+.term-wrap.fast .sonar.s2{animation-delay:.5s}.term-wrap.fast .sonar.s3{animation-delay:1s}
+@keyframes sonarPulse{0%{transform:translate(-50%,-50%) scale(.4);opacity:.75}
+100%{transform:translate(-50%,-50%) scale(2.6);opacity:0}}
+.eng.blocker{outline:2px solid rgba(251,191,36,.75);outline-offset:2px;
+box-shadow:0 0 0 4px rgba(251,191,36,.14),0 10px 26px rgba(0,0,0,.45)}
+.eng .eblock{display:inline-block;margin-top:7px;padding:2px 9px;border-radius:99px;font-size:10.5px;
+font-weight:900;letter-spacing:.6px;color:#2a1802;background:linear-gradient(135deg,#fbbf24,#f59e0b)}
+.eng .espark{width:100%;height:30px;margin-top:9px;display:block}
+.eng .eacc{color:var(--mut);font-size:11px;margin-top:6px}
+.eng .eacc b{color:#a7f3d0}
+.term-best{display:flex;align-items:center;gap:10px;width:100%;text-align:left;cursor:pointer;
+padding:13px 16px;border-radius:16px;font-size:14px;color:#eafff4;
+background:linear-gradient(135deg,rgba(16,185,129,.22),rgba(4,30,20,.85));
+border:1px solid rgba(52,211,153,.45);box-shadow:0 10px 26px rgba(0,0,0,.4)}
+.term-best small{color:#9db8ab;display:block;margin-top:2px}
+.term-best .go{margin-left:auto;font-weight:900;color:#34d399;white-space:nowrap}
+.soundbtn{width:auto;padding:8px 14px;border-radius:99px;font-size:13px}
+@media (prefers-reduced-motion:reduce){.term-wrap.fast .sonar{animation:none}}
 </style></head><body>
 <header><div class="logo"><div class="mark">BF</div><div><b>LITTLE MATRIX</b><small>BLUE FISH PRIME</small></div></div>
 <div id="topSearch"><span class="sicon">⌕</span><input id="assetSearch" list="assetList" placeholder="Search assets, tools, signals…" autocomplete="off" onkeydown="if(event.key==='Enter')topSearchGo()"><kbd>⌘K</kbd><datalist id="assetList"></datalist></div>
@@ -981,8 +1052,8 @@ body:has(#bottomnav:not(.hide)) header .logo{left:22px;top:20px;width:268px}
 <div class="glass stat phstat"><span>Signals Today</span><b id="stSig">—</b></div>
 <div class="glass stat phstat"><span>Win Rate</span><b id="stWin" class="call">—</b></div>
 <div class="glass stat phstat"><span>Streak</span><b id="stStreak">—</b></div>
-<div class="glass stat pcstat"><span class="sticon">▥</span><span>Win Rate</span><b id="pcWinRate">—</b><small class="call" id="pcWinSub">from signal history</small><svg class="spark" viewBox="0 0 100 34" preserveAspectRatio="none"><path d="M2 30 L18 24 L30 27 L46 16 L60 20 L76 9 L98 4"/></svg></div>
-<div class="glass stat pcstat"><span class="sticon">◎</span><span>Signals Today</span><b id="pcSigToday">—</b><small class="call" id="pcSigSub">live engine</small><svg class="spark" viewBox="0 0 100 34" preserveAspectRatio="none"><path d="M2 31 L20 26 L34 29 L50 18 L66 21 L82 11 L98 6"/></svg></div>
+<div class="glass stat pcstat"><span class="sticon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 20v-6M10 20V9M15 20v-9M20 20V5"/></svg></span><span>Win Rate</span><b id="pcWinRate">—</b><small class="call" id="pcWinSub">from signal history</small><svg class="spark" viewBox="0 0 100 34" preserveAspectRatio="none"><path class="area" d="M2 30 L18 24 L30 27 L46 16 L60 20 L76 9 L98 4 L98 34 L2 34 Z"/><path d="M2 30 L18 24 L30 27 L46 16 L60 20 L76 9 L98 4"/></svg></div>
+<div class="glass stat pcstat"><span class="sticon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="2.2" fill="currentColor"/><path d="M8.6 15.4a4.8 4.8 0 0 1 0-6.8M15.4 8.6a4.8 4.8 0 0 1 0 6.8M6.2 17.8a8.2 8.2 0 0 1 0-11.6M17.8 6.2a8.2 8.2 0 0 1 0 11.6"/></svg></span><span>Signals Today</span><b id="pcSigToday">—</b><small class="call" id="pcSigSub">live engine</small><svg class="spark" viewBox="0 0 100 34" preserveAspectRatio="none"><path class="area" d="M2 31 L20 26 L34 29 L50 18 L66 21 L82 11 L98 6 L98 34 L2 34 Z"/><path d="M2 31 L20 26 L34 29 L50 18 L66 21 L82 11 L98 6"/></svg></div>
 <div class="glass stat pcstat"><span class="sticon"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#34d399" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.7 2.6 4 5.7 4 9s-1.3 6.4-4 9c-2.7-2.6-4-5.7-4-9s1.3-6.4 4-9z"/></svg></span><span>Active Assets</span><b id="pcAssets">92</b><small>OTC Markets</small><span class="globe" aria-hidden="true"></span></div></div>
 <div class="pc-bottom" id="pcBottom">
 <div class="glass pchist"><div class="row"><div><b>Signal History</b><small class="mut" style="display:block">Recent AI generated signals</small></div>
@@ -1029,7 +1100,7 @@ body:has(#bottomnav:not(.hide)) header .logo{left:22px;top:20px;width:268px}
 
 <section id="term" class="page hide" style="display:grid;gap:14px">
 <div class="term-head"><h2>AI TERMINAL</h2>
-<span class="livepill"><span class="dot"></span><span id="termClock">--:--:--</span> Dhaka</span></div>
+<span class="livepill"><span class="dot"></span><span id="termClock">--:--:--</span> Dhaka</span><button class="ghost soundbtn" id="termSoundBtn" onclick="toggleTermSound(this)" aria-pressed="false">Sound Off</button></div>
 <div class="glass term-pair">
 <div class="row"><span id="termOrb" aria-hidden="true"></span>
 <select id="termAsset" onchange="syncTermOrb();terminalScan()"></select>
@@ -1056,9 +1127,10 @@ body:has(#bottomnav:not(.hide)) header .logo{left:22px;top:20px;width:268px}
 <circle id="fdot3" r="1.15"><animateMotion dur="2.2s" begin="-1.65s" repeatCount="indefinite" path="M75,79 C75,63 63,57 50,50"/></circle>
 </svg>
 <div class="eng-grid" id="engGrid"></div>
+<span class="sonar" aria-hidden="true"></span><span class="sonar s2" aria-hidden="true"></span><span class="sonar s3" aria-hidden="true"></span>
 <div class="term-ring" aria-live="polite">
 <span class="orbit"><i></i></span><span class="orbit o2"><i></i></span><span class="arc"></span>
-<div class="core"><span><b id="termAgree">—</b><small id="termAgreeSub" class="scanlab">SCANNING</small></span></div>
+<div class="core"><span><svg class="term-fish" viewBox="0 0 64 44" aria-hidden="true"><path fill="currentColor" d="M6 22c8-10 18-15 28-15 9 0 16 5 22 15-6 10-13 15-22 15-10 0-20-5-28-15z"/><path fill="currentColor" opacity=".75" d="M8 22 1 12c4 1 8 4 10 8-2 4-6 7-10 8z"/><circle cx="46" cy="18" r="3" fill="#04160f"/><path d="M30 12c4 6 4 14 0 20" stroke="#04160f" stroke-width="2.4" fill="none" opacity=".55"/></svg><b id="termAgree">—</b><small id="termAgreeSub" class="scanlab">SCANNING</small></span></div>
 </div>
 </div>
 <p class="mut" id="termReason" style="text-align:center;margin:10px 0 0">Scanning live market…</p>
@@ -1070,6 +1142,7 @@ body:has(#bottomnav:not(.hide)) header .logo{left:22px;top:20px;width:268px}
 <div class="term-bar"><i id="termBarFill"></i></div>
 </div>
 <button id="termBtn" class="wait" onclick="terminalScan()">SCANNING…</button>
+<button class="term-best hide" id="termBest" onclick="goBest()"></button>
 <p class="term-disc">Not financial advice. Trading involves risk.</p>
 <div class="glass" id="termHistCard"><div class="row"><b>Signal History</b>
 <span class="mut" id="termHistSum"></span></div>
@@ -1518,21 +1591,71 @@ async function checker(){if(!list.value.trim()){checkout.innerHTML='<p class="ms
 ckDate.value=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Dhaka'});
 ckDate.max=ckDate.value;
 /* ===== AI TERMINAL: 4 engines, animated flow, agreement gate ===== */
+let termHist=[];try{termHist=JSON.parse(localStorage.getItem('bf_term_history')||'[]')}catch(e){termHist=[]}
 let termTf=1,termBusy=false,termEntry=null,termLastSlot=-1;
 const ENG_SKELETON=[['MSC-C','Trend · multi-window coherence',['15m','30m','60m','120m']],
 ['SMC','Structure · FVG · OB · BOS',['FVG','OB','BOS','CHoCH']],
 ['Momentum','RSI · money flow · volatility',['RSI','MFI','BB','ATR']],
 ['Levels','Support · resistance · liquidity',['Sup','Res','Liq','EMA']]];
-function renderEngines(list){
- engGrid.innerHTML=list.map((e,i)=>`<div class="eng ${e.signal.toLowerCase()}" id="eng${i}">
+function engStats(){ /* per-engine accuracy from judged history */
+ const st={};termHist.forEach(x=>{if(!x.engines||!['WIN','LOSS'].includes(x.result))return;
+  x.engines.forEach(e=>{if(e.signal==='WAIT')return;st[e.key]=st[e.key]||{w:0,l:0};
+   if(e.signal===x.signal){x.result==='WIN'?st[e.key].w++:st[e.key].l++}
+   else{x.result==='WIN'?st[e.key].l++:st[e.key].w++}})});
+ return st}
+function engWeights(){const st=engStats(),out={};
+ ['msc','smc','mom','lvl'].forEach(k=>{const v=st[k];if(!v||v.w+v.l<8)return;
+  const acc=v.w/(v.w+v.l);out[k]=Math.max(.7,Math.min(1.3,.7+acc*.6))});
+ return out}
+function sparkSvg(vals,cls){if(!vals||vals.length<2)return'';
+ const mn=Math.min(...vals),mx=Math.max(...vals),rg=(mx-mn)||1;
+ const pts=vals.map((v,i)=>(i/(vals.length-1)*100).toFixed(1)+','+(27-(v-mn)/rg*24).toFixed(1)).join(' ');
+ const col=cls==='call'?'#34d399':cls==='put'?'#fb4d6d':'#fbbf24';
+ return `<svg class="espark" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true"><polygon points="0,30 ${pts} 100,30" fill="${col}22"/><polyline points="${pts}" fill="none" stroke="${col}" stroke-width="2"/></svg>`}
+function renderEngines(list,blocker){
+ const st=engStats();
+ engGrid.innerHTML=list.map((e,i)=>{const v=st[e.key];
+  const acc=v&&v.w+v.l?`<div class="eacc">Accuracy <b>${Math.round(100*v.w/(v.w+v.l))}%</b> (${v.w}W/${v.l}L)${e.weight&&e.weight!==1?' · weight ×'+e.weight:''}</div>`:'';
+  return `<div class="eng ${e.signal.toLowerCase()}${blocker&&blocker.key===e.key?' blocker':''}" id="eng${i}">
   <div class="erow"><span class="edot"></span><b style="flex:1">${esc(e.name)}</b>
   <span class="esignal ${e.signal==='CALL'?'call':e.signal==='PUT'?'put':''}" style="${e.signal==='WAIT'?'color:#fbbf24':''}">${e.signal==='CALL'?'CALL ▲':e.signal==='PUT'?'PUT ▼':'WAIT'}</span></div>
   <div class="esub">${esc(e.sub)}</div>
   <div class="etags">${(e.tags||[]).map(t=>`<span>${esc(t)}</span>`).join('')}</div>
-  ${e.reason?`<div class="ereason">${esc(e.reason)} · ${e.confidence}%</div>`:''}</div>`).join('');
+  ${sparkSvg(e.spark,e.signal.toLowerCase())}
+  ${e.reason?`<div class="ereason">${esc(e.reason)} · ${e.confidence}%</div>`:''}${acc}
+  ${blocker&&blocker.key===e.key?'<span class="eblock">⚠ HOLDING SIGNAL</span>':''}</div>`}).join('');
  list.forEach((e,i)=>{const c=e.signal.toLowerCase();
   document.getElementById('flow'+i).setAttribute('class',c);
   document.getElementById('fdot'+i).setAttribute('class',c)})}
+function setFlowSpeed(agreement){ /* flow faster as agreement rises */
+ const dur=(3.2-(Math.max(0,Math.min(100,agreement))/100)*2.5).toFixed(2)+'s';
+ document.querySelectorAll('.term-flow animateMotion').forEach((m,i)=>{
+  m.setAttribute('dur',dur);m.setAttribute('begin','-'+(i*parseFloat(dur)/4).toFixed(2)+'s')})}
+let termSound=false,termAudio=null,termSoundSlot='';
+function toggleTermSound(btn){termSound=!termSound;
+ btn.textContent=termSound?'Sound On':'Sound Off';btn.setAttribute('aria-pressed',termSound);
+ if(termSound){try{termAudio=termAudio||new (window.AudioContext||window.webkitAudioContext)();
+  termAudio.resume();beep(880,.12)}catch(e){}}}
+function beep(f,d){if(!termAudio)return;const o=termAudio.createOscillator(),g=termAudio.createGain();
+ o.frequency.value=f;o.type='sine';g.gain.setValueAtTime(.18,termAudio.currentTime);
+ g.gain.exponentialRampToValueAtTime(.001,termAudio.currentTime+d);
+ o.connect(g).connect(termAudio.destination);o.start();o.stop(termAudio.currentTime+d)}
+function maybeSound(d){if(!termSound||d.agree!==4||d.signal==='WAIT')return;
+ const key=d.asset+'|'+d.entry_date+'|'+d.entry_time;if(key===termSoundSlot)return;
+ termSoundSlot=key;beep(880,.14);setTimeout(()=>beep(1320,.2),160)}
+let termBestAsset=null,termBestAt=0;
+async function scanBest(){if(!token||Date.now()-termBestAt<240000)return;termBestAt=Date.now();
+ const opts=[...termAsset.options].map(o=>o.value).filter(Boolean);
+ const cur=termAsset.value;const picks=[cur,...opts.filter(a=>a!==cur)].slice(0,12);
+ if(picks.length<2)return;
+ try{const w=engWeights();const qs=Object.entries(w).map(([k,v])=>'&w_'+k+'='+v).join('');
+  const d=await api('/api/terminal-best?tf='+termTf+'&assets='+encodeURIComponent(picks.join(','))+qs);
+  const b=d.best,el=document.getElementById('termBest');if(!b||!el)return;
+  termBestAsset=b.asset;
+  el.classList.remove('hide');
+  el.innerHTML=`<span>★ <b>Best alignment now: ${esc(b.asset)}</b> — ${b.signal} · ${b.agree}/4 engines · ${b.agreement}%<small>Scanned ${d.results.length} assets · tap to open</small></span><span class="go">OPEN →</span>`;
+ }catch(e){/* best scan is advisory only */}}
+function goBest(){if(!termBestAsset)return;termAsset.value=termBestAsset;syncTermOrb();terminalScan()}
 renderEngines(ENG_SKELETON.map(x=>({name:x[0],sub:x[1],tags:x[2],signal:'WAIT'})));
 function syncTermOrb(){const el=document.getElementById('termOrb');
  if(el)el.innerHTML=assetFlagBadge(termAsset.value||asset.value||'USDMXN_otc')}
@@ -1550,10 +1673,13 @@ async function terminalScan(){
  const cards=[0,1,2,3].map(i=>document.getElementById('eng'+i));
  cards.forEach((c,i)=>setTimeout(()=>c&&c.classList.add('scanning'),i*260));
  const t0=Date.now();
- try{const d=await api('/api/terminal?asset='+encodeURIComponent(a)+'&tf='+termTf);
+ try{const w=engWeights();const qs=Object.entries(w).map(([k,v])=>'&w_'+k+'='+v).join('');
+  const d=await api('/api/terminal?asset='+encodeURIComponent(a)+'&tf='+termTf+qs);
   const wait=Math.max(0,1450-(Date.now()-t0));
   await new Promise(r=>setTimeout(r,wait)); // let the flow animation play
-  renderEngines(d.engines);
+  renderEngines(d.engines,d.blocker);
+  termWrap.classList.remove('sig-call','sig-put','sig-wait');
+  termWrap.classList.add('sig-'+d.signal.toLowerCase());setFlowSpeed(d.agreement);maybeSound(d);scanBest();
   termPrice.textContent=d.price??'—';
   termChg.textContent=d.change!=null?((d.change>=0?'+':'')+d.change+'% · 1h'):'';
   termChg.style.color=d.change<0?'var(--red)':'var(--em2)';
@@ -1578,7 +1704,6 @@ async function terminalScan(){
 
 /* terminal history: every CALL/PUT is saved; after expiry the server judges
    WIN/LOSS (MTG1-aware) from live candles and the row updates in place. */
-let termHist=[];try{termHist=JSON.parse(localStorage.getItem('bf_term_history')||'[]')}catch(e){termHist=[]}
 function saveTermHist(){try{localStorage.setItem('bf_term_history',JSON.stringify(termHist.slice(0,30)))}catch(e){}}
 function renderTermHist(){
  const el=document.getElementById('termHist');if(!el)return;
@@ -1597,7 +1722,8 @@ function addTermHist(d){
  const old=termHist.find(x=>x.key===key);
  const item={key,asset:d.asset,tf:d.tf,signal:d.signal,entry_time:d.entry_time,
   expiry_time:d.expiry_time,entry_date:d.entry_date,expiry_ts:d.expiry_ts,
-  confidence:d.confidence,result:old?old.result:'PENDING',stage:old?old.stage:null};
+  confidence:d.confidence,engines:(d.engines||[]).map(e=>({key:e.key,signal:e.signal})),
+  result:old?old.result:'PENDING',stage:old?old.stage:null};
  termHist=[item,...termHist.filter(x=>x.key!==key)].slice(0,30);
  saveTermHist();renderTermHist()}
 let termHistBusy=false;

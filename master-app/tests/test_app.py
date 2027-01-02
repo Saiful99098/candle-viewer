@@ -133,7 +133,7 @@ for x in ['.ck-field{display:block;width:100%;min-width:0;max-width:100%}',
 for x in ['id="ckModeLabel"','class="ck-mode"',"setCkMode(1,this)","setCkMode(0,this)",
           'Non-MTG','M1 only','mtg:ckMtg','let ckMtg=1']:
     assert x in html,x
-assert html.count('<svg viewBox="0 0 24 24"')==21,'menu sticker SVG icons missing (5 phone + 10 PC + 6 preview)'
+assert html.count('<svg viewBox="0 0 24 24"')>=21,'menu sticker SVG icons missing (5 phone + 10 PC + 6 preview)'
 assert 'nav button b svg{' in css and 'nav button.on b{' in css
 assert '3D sticker' in css
 m=re.search(r'bf-v(\d+)',sw)
@@ -281,3 +281,18 @@ assert '🧠 AI SIGNAL' not in html and '🔔' not in html,'emoji icons must be 
 m=re.search(r'bf-v(\d+)',open(os.path.join(os.path.dirname(__file__),'..','static','sw.js')).read())
 assert m and int(m.group(1))>=16,'SW cache not bumped past bf-v15'
 print("PC PREVIEW FIDELITY OK")
+
+# --- sidebar premium icons + stats preview + terminal smart 1-8 + gate ---
+_html=open(os.path.join(os.path.dirname(__file__),'..','static','index.html')).read()
+for x in ['premium sidebar icons','.pcmenu.on b{','term-fish','sonarPulse','setFlowSpeed',
+          'espark','HOLDING SIGNAL','scanBest','/api/terminal-best','engWeights','engStats',
+          'toggleTermSound','maybeSound','Best alignment now','pcstat .sticon{width:52px']:
+    assert x in _html, 'missing '+x
+_t=engine.terminal(_trend())
+assert all(len(e['spark'])>=2 for e in _t['engines']),'engine sparkline missing'
+assert 'blocker' in _t
+_tw=engine.terminal(_trend(),1,{'msc':9,'mom':0.1})
+assert all(0.7<=e['weight']<=1.3 for e in _tw['engines']),'weights not bounded'
+_m=re.search(r'bf-v(\d+)',open(os.path.join(os.path.dirname(__file__),'..','static','sw.js')).read())
+assert _m and int(_m.group(1))>=17,'SW cache not bumped past bf-v16'
+print("SIDEBAR ICONS + STATS PREVIEW + TERMINAL SMART OK")

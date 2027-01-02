@@ -75,3 +75,35 @@ print("ALL TESTS PASS")
 
 assert 'DEMO' not in html
 print("PREMIUM UI + LIVE-ONLY OK")
+# --- 3D glass + assetFlag + SW cache bump (8-worker team) ---
+import re,shutil,subprocess
+css=re.search(r'<style>(.*?)</style>',html,re.S).group(1);flat=css.replace(' ','')
+assert '.glass{' in flat and 'class="glass' in html
+assert 'backdrop-filter:blur(' in flat,'glass blur missing'
+assert '-webkit-backdrop-filter:blur(' in flat,'iOS Safari prefix missing'
+assert re.search(r'perspective:|preserve-3d|translateZ\(|rotate[XY]\(',flat),'no 3D transform'
+assert 'inset01px0' in flat,'top edge highlight missing'
+assert 'prefers-reduced-motion' in css
+assert 'navbuttonb{' in flat and 'navbutton.onb{' in flat,'3D nav chip missing'
+assert html.count('assetFlag(')>=3,'assetFlag defined but not used in render paths'
+assert 'assetLabel(x)' in html and '<option value=' in html,'flagged select must keep raw value'
+cases={'USDMXN_otc':'🇺🇸🇲🇽','BRLUSD':'🇧🇷🇺🇸','ETHUSD':'Ξ🇺🇸','USDBDT_otc':'🇺🇸🇧🇩',
+ 'NZDJPY_otc':'🇳🇿🇯🇵','XXXXXX':'📊','':'📊','usdmxn-otc':'🇺🇸🇲🇽','US30':'🇺🇸','BTCUSD_otc':'₿🇺🇸'}
+if shutil.which('node'):
+    i=html.index('function assetFlag');j=html.index('{',i);d=0;k=j
+    while True:
+        d+={'{':1,'}':-1}.get(html[k],0);k+=1
+        if d==0:break
+    js=html[i:k]+';console.log(JSON.stringify(Object.fromEntries((%s).map(a=>[a,assetFlag(a)]))))'%json.dumps(list(cases))
+    got=json.loads(subprocess.check_output(['node','-e',js],text=True))
+    assert got==cases,got
+else:
+    print('node absent: assetFlag presence-only check')
+    for f in set(cases.values()):assert f in html,f
+sw=open(os.path.join(os.path.dirname(__file__),'..','static','sw.js')).read()
+m=re.search(r'bf-v(\d+)',sw)
+assert m and int(m.group(1))>=6,'SW cache not bumped past bf-v5'
+for x in ['skipWaiting','clients.claim','caches.delete',"'/api/'",'addAll',"'/'"]:
+    assert x in sw,x
+print("3D GLASS + ASSETFLAG + SW OK")
+
